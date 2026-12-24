@@ -1,5 +1,5 @@
 /* 宝石の煌めき AI対戦 ― 画面（Vue 2）
-   ゲームのルールは game.js、AIは ai.js（Lapidary AI）をそのまま利用しています。 */
+   ゲームのルールは game.js、AIは ai.js（Lapidary AI）と strong.js（自己対戦で学習した新しいAI）です。 */
 
 var GEM_NAME = {white: 'ダイヤモンド', blue: 'サファイア', green: 'エメラルド',
                 red: 'ルビー', black: 'オニキス', gold: 'ゴールド'};
@@ -90,7 +90,49 @@ function describeMove(move) {
     return cardBrief(move.card) + ' を購入した ／ 支払い ' + (paid || 'なし（無料）');
 }
 
+/* AIのおすすめ（これから打つ手）の説明 */
+function describeSuggest(move, state) {
+    var g = move.gems || {}, me = state.players[state.current_player_index], card, back = {}, i, c;
+    for (i = 0; i < all_colours.length; i++) { c = all_colours[i]; if (g[c] < 0) { back[c] = -g[c]; } }
+    var tail = gemsInline(back) ? ' ／ 戻す ' + gemsInline(back) : '';
+    if (move.action === 'gems') {
+        var got = {};
+        for (i = 0; i < all_colours.length; i++) { c = all_colours[i]; if (g[c] > 0) { got[c] = g[c]; } }
+        return gemsInline(got) || tail ? '宝石を取る ' + gemsInline(got) + tail : 'パス';
+    }
+    if (move.action === 'reserve') {
+        if (move.index === -1) { return 'Lv' + move.tier + 'の山札から予約' + tail; }
+        card = state.cards_in_market[move.tier][move.index];
+        return 'Lv' + move.tier + 'の ' + cardBrief(card) + ' を予約' + tail;
+    }
+    card = move.action === 'buy_reserved' ? me.cards_in_hand[move.index] : state.cards_in_market[move.tier][move.index];
+    return (move.action === 'buy_reserved' ? '予約した ' : 'Lv' + move.tier + 'の ') + cardBrief(card) + ' を購入';
+}
+
+/* AIの強さ */
+var EASY_T = 0.09, HARD_T = 0.025;   // 手の甘さ（大きいほど甘い）
+var LEVELS = [
+    {id: 'easy', name: '初級', note: 'ときどき甘い手を打ちます（中級に約17%勝つ）'},
+    {id: 'mid', name: '中級', note: 'これまでと同じAIです'},
+    {id: 'hard', name: '上級', note: '新しいAI・先読みなし（中級に約87%勝つ）'},
+    {id: 'max', name: '最強', note: '新しいAIが数手先まで読みます（中級に99%以上勝つ）'}
+];
+function load_level() {
+    try { var v = localStorage.getItem('splendor_level'); if (LEVELS.some(function (l) { return l.id === v; })) { return v; } } catch (e) {}
+    return 'mid';
+}
+
 /* ---------- 部品 ---------- */
+Vue.component('level-pick', {
+    props: {value: String},
+    computed: {
+        levels: function () { return LEVELS; },
+        note: function () { var v = this.value; return LEVELS.filter(function (l) { return l.id === v; })[0].note; }
+    },
+    template: '<div class="level"><div class="level-title">AIの強さ</div><div class="level-row" role="radiogroup" aria-label="AIの強さ">' +
+        '<button type="button" v-for="l in levels" :key="l.id" class="level-btn" role="radio" :aria-checked="String(value === l.id)" :class="{on: value === l.id}" @click="$emit(\'input\', l.id)">{{ l.name }}</button>' +
+        '</div><div class="level-note">{{ note }}</div></div>'
+});
 Vue.component('gem-icon', {
     props: {colour: String, size: {type: Number, default: 0}},
     computed: {
@@ -285,11 +327,19 @@ var app = new Vue({
             ai_thinking: false,
             last_ai_html: '',
             show_menu: false,
+            level: load_level(),             // 次のゲームの強さ
+            game_level: 'mid',               // 今のゲームの強さ
+            hint: null, hint_busy: false,
             show_result: false,
             show_log: false
         };
     },
+    watch: {
+        level: function (v) { try { localStorage.setItem('splendor_level', v); } catch (e) {} }
+    },
     computed: {
+        level_name: function () { var v = this.game_level; return LEVELS.filter(function (l) { return l.id === v; })[0].name; },
+        result_text: function () { return this.winner_index === -1 ? '引き分け' : this.winner_index === this.human_index ? 'あなたの勝ち！' : 'AIの勝ち'; },
         colours: function () { return colours; },
         all_colours: function () { return all_colours; },
         me: function () { return this.state.players[this.human_index]; },
@@ -409,6 +459,8 @@ var app = new Vue({
         /* --- ゲームの開始 --- */
         start_game: function (choice) {
             if (this.timer) { clearTimeout(this.timer); this.timer = null; }
+            this.stop_think();
+            this.game_level = this.level;
             var idx = choice === 'first' ? 0 : choice === 'second' ? 1 : (Math.random() < 0.5 ? 0 : 1);
             this.state = new GameState();
             this.human_index = idx;
@@ -430,7 +482,8 @@ var app = new Vue({
         begin_turn: function () {
             var w = this.state.has_winner();
             if (this.state.current_player_index === 0 && w !== null) {   // ラウンド終了時に判定
-                this.winner_index = w;
+                var a = this.state.players[0], b = this.state.players[1];   // 点数もカード枚数も同じなら引き分け
+                this.winner_index = a.score === b.score && a.cards_played.length === b.cards_played.length ? -1 : w;
                 this.show_result = true;
                 this.ai_thinking = false;
                 return;
@@ -452,13 +505,35 @@ var app = new Vue({
         },
         do_ai: function () {
             this.timer = null;
-            var move;
+            var self = this, move;
             try {
-                move = ai.make_move(this.state);
+                if (this.game_level === 'max') {
+                    this.thinker = StrongAI.think(this.state, {sims: 800, ms: 1800}, function (r) { self.thinker = null; self.ai_play(r[0].move); });
+                    return;
+                }
+                move = this.game_level === 'mid' ? ai.make_move(this.state) : StrongAI.quick(this.state, this.game_level === 'easy' ? EASY_T : HARD_T);
             } catch (e) {                               // 万一AIが失敗しても止まらないように
                 var moves = this.state.get_valid_moves();
                 move = moves[Math.floor(Math.random() * moves.length)];
             }
+            this.ai_play(move);
+        },
+        stop_think: function () {
+            if (this.thinker) { this.thinker.cancel(); this.thinker = null; }
+            this.hint = null; this.hint_busy = false;
+        },
+        ask_hint: function () {                         // 自分の番で、AIの考える最善手を見る
+            if (!this.my_turn || this.hint_busy) { return; }
+            var self = this, state = this.state;
+            this.hint = null; this.hint_busy = true;
+            this.thinker = StrongAI.think(state, {sims: 1600, ms: 3000}, function (r) {
+                self.thinker = null; self.hint_busy = false;
+                self.hint = r.filter(function (x) { return x.visits >= r[0].visits * 0.1; }).sort(function (a, b) { return b.win - a.win; }).slice(0, 3).map(function (x) {
+                    return {html: describeSuggest(x.move, state), win: Math.round(x.win * 100)};
+                });
+            });
+        },
+        ai_play: function (move) {
             this.state.make_move(move);                 // 手番は make_move の中で進む
             this.last_ai_html = describeMove(move);
             this.ai_thinking = false;
@@ -467,6 +542,7 @@ var app = new Vue({
 
         /* --- 自分の行動 --- */
         after_my_move: function () {
+            this.stop_think();
             this.sel = null;
             this.clear_pick();
             if (this.me.total_num_gems() > 10) {
@@ -491,6 +567,7 @@ var app = new Vue({
             }
         },
         pass_turn: function () {
+            this.stop_think();
             this.state.make_move({action: 'gems', gems: {}}, false);
             this.end_turn();
         },

@@ -454,3 +454,31 @@ em { font-style: normal; }
 .area-board { order: 2; }
 .area-opp { order: 3; }
 .area-log { order: 4; }
+
+/* AIの強さ・おすすめの手 */
+.level { margin: 0 0 14px; }
+.level-title { font-size: 13px; font-weight: 700; color: var(--muted); margin-bottom: 6px; }
+.level-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.level-btn { min-height: 44px; border-radius: 10px; border: 1px solid rgba(255, 255, 255, .22); background: rgba(255, 255, 255, .06); color: var(--text); font: 700 15px/1 var(--sans); cursor: pointer; }
+.level-btn.on { background: rgba(232, 196, 104, .22); border-color: var(--gold); color: #fff1c0; box-shadow: 0 0 0 1px var(--gold); }
+.level-btn:focus-visible { outline: 3px solid #8fd0ff; outline-offset: 2px; }
+.level-note { margin-top: 6px; font-size: 12px; color: var(--muted); min-height: 1.4em; }
+.actionbar { --hint-w: 460px; }
+.hint-pop { position: absolute; right: 14px; bottom: calc(100% + 8px); width: min(var(--hint-w), calc(100vw - 28px)); padding: 12px 14px; border-radius: 14px; background: #12293a; border: 1px solid var(--gold); box-shadow: 0 8px 30px rgba(0, 0, 0, .6); z-index: 30; }
+.hint-head { display: flex; justify-content: space-between; align-items: center; font-size: 14px; color: #fff1c0; }
+.hint-x { width: 36px; height: 32px; margin: -6px -8px -6px 0; background: none; border: 0; color: var(--muted); font-size: 20px; cursor: pointer; }
+.hint-pop ol { margin: 8px 0; padding: 0; list-style: none; counter-reset: h; }
+.hint-pop li { counter-increment: h; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 7px 0; font-size: 14px; border-top: 1px solid rgba(255, 255, 255, .12); }
+.hint-pop li > span::before { content: counter(h) "."; font-weight: 700; margin-right: 6px; color: var(--gold); }
+.hint-pop li em { font-style: normal; font-weight: 700; white-space: nowrap; }
+.hint-pop small { color: var(--muted); font-size: 11px; }
+@media (min-width: 900px) and (min-height: 480px) {
+  .actionbar { position: relative; z-index: 25; }
+  .hint-pop { right: auto; left: 20px; }
+  .ab-inner .idle-row { flex: 1; }
+  .ab-inner .ab-hintbtn { width: auto; }
+  .ab-hintbtn .btn { min-width: 170px; }
+}
+.idle-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.idle-row .ab-text { flex: 1; min-width: 0; }
+.idle-row .ab-hintbtn { flex: none; }

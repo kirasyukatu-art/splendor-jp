@@ -6,7 +6,7 @@
 <meta name="claude:search" content="ボードゲーム『宝石の煌めき（Splendor）』を2人用でAIと対戦できるページ。宝石を集めてカードを買い、先に15点を目指す。スマホでも遊べるレイアウトで、予約や宝石の返却にも対応。Lapidary AIという学習済みAIを利用した日本語版。">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0a1620">
-<link rel="stylesheet" href="style.css?v=9">
+<link rel="stylesheet" href="style.css?v=10">
 </head>
 <body>
 
@@ -28,7 +28,7 @@
   <header class="topbar">
     <div class="brand">
       <gem-icon colour="blue" :size="26"></gem-icon>
-      <div class="brand-text"><b>宝石の煌めき</b><small>AI対戦 v9</small></div>
+      <div class="brand-text"><b>宝石の煌めき</b><small>AI対戦 v10</small></div>
     </div>
     <div class="turn-pill" v-if="started && winner_index===null" :class="my_turn ? 'me' : 'ai'">
       <template v-if="my_turn">あなたの番</template>
@@ -56,7 +56,7 @@
 
     <!-- 相手 -->
     <player-panel class="area-opp"
-        :player="opp" :is_me="false" name="AI" :order_label="human_index===0 ? '後手' : '先手'"
+        :player="opp" :is_me="false" :name="'AI（' + level_name + '）'" :order_label="human_index===0 ? '後手' : '先手'"
         :active="state.current_player_index!==human_index && winner_index===null"
         :discarding="false">
     </player-panel>
@@ -130,6 +130,11 @@
 
   <!-- ===== 下部の操作バー ===== -->
   <footer class="actionbar" v-if="started">
+    <div class="hint-pop" v-if="hint && my_turn">
+      <div class="hint-head"><b>最強AIのおすすめ</b><button type="button" class="hint-x" @click="hint=null" aria-label="閉じる">×</button></div>
+      <ol><li v-for="(h, i) in hint" :key="i"><span v-html="h.html"></span><em>勝率 {{ h.win }}%</em></li></ol>
+      <small>勝率は、このあと両者が最善を尽くした場合のAIの見立てです。</small>
+    </div>
     <div class="ab-inner">
 
       <div class="ab-mine" v-if="winner_index===null">
@@ -145,7 +150,7 @@
       </div>
 
       <template v-if="winner_index!==null">
-        <div class="ab-text"><b>{{ winner_index===human_index ? 'あなたの勝ち！' : 'AIの勝ち' }}</b></div>
+        <div class="ab-text"><b>{{ result_text }}</b></div>
         <div class="ab-actions">
           <button type="button" class="btn" @click="show_result=true">結果を見る</button>
           <button type="button" class="btn primary" @click="show_menu=true">新しいゲーム</button>
@@ -194,8 +199,11 @@
       </template>
 
       <template v-else>
+        <div class="idle-row">
         <div class="ab-text ab-idle">
           <b>あなたの番です。</b> 宝石をタップして取る／カードをタップして購入・予約
+        </div>
+        <div class="ab-actions ab-hintbtn"><button type="button" class="btn ghost" :disabled="hint_busy" @click="ask_hint"><span class="spinner" v-if="hint_busy"></span> {{ hint_busy ? '読んでいます…' : '最善手を見る' }}</button></div>
         </div>
       </template>
 
@@ -211,12 +219,13 @@
       <h1>宝石の煌めき</h1>
       <p class="sub">AI対戦（2人用）</p>
       <p class="rule">先に<b>15点</b>に届いた人の勝ち。ラウンドの最後まで続けて、点数が同じならカードの少ない人の勝ちです。</p>
+      <level-pick v-model="level"></level-pick>
       <div class="start-btns">
         <button type="button" class="btn primary big" @click="start_game('first')">先手で始める</button>
         <button type="button" class="btn big" @click="start_game('second')">後手で始める</button>
         <button type="button" class="btn ghost big" @click="start_game('random')">おまかせ</button>
       </div>
-      <p class="credit">AIは Lapidary AI（Alexander Taylor 作）を利用した非公式のファン用ページです。『宝石の煌めき』は Space Cowboys / Asmodee の商品です。</p>
+      <p class="credit">中級のAIは Lapidary AI（Alexander Taylor 作）です。同作を土台にした非公式のファン用ページです。『宝石の煌めき』は Space Cowboys / Asmodee の商品です。</p>
     </div>
   </div>
 
@@ -225,6 +234,7 @@
     <div class="sheet-card">
       <h2>メニュー</h2>
       <p class="rule">新しいゲームを始めます。今のゲームは破棄されます。</p>
+      <level-pick v-model="level"></level-pick>
       <div class="start-btns">
         <button type="button" class="btn primary big" @click="start_game('first')">先手で始める</button>
         <button type="button" class="btn big" @click="start_game('second')">後手で始める</button>
@@ -237,15 +247,16 @@
   <!-- ===== 結果 ===== -->
   <div class="sheet" v-if="winner_index!==null && show_result">
     <div class="sheet-card result" :class="winner_index===human_index ? 'win' : 'lose'">
-      <h2>{{ winner_index===human_index ? 'あなたの勝ち！' : 'AIの勝ち' }}</h2>
+      <h2>{{ result_text }}</h2>
       <div class="result-rows">
         <div class="result-row" :class="{w: winner_index===human_index}">
           <span>あなた（{{ human_index===0 ? '先手' : '後手' }}）</span><b>{{ me.score }}点</b><small>カード{{ me.cards_played.length }}枚</small>
         </div>
-        <div class="result-row" :class="{w: winner_index!==human_index}">
-          <span>AI（{{ human_index===0 ? '後手' : '先手' }}）</span><b>{{ opp.score }}点</b><small>カード{{ opp.cards_played.length }}枚</small>
+        <div class="result-row" :class="{w: winner_index===1-human_index}">
+          <span>AI・{{ level_name }}（{{ human_index===0 ? '後手' : '先手' }}）</span><b>{{ opp.score }}点</b><small>カード{{ opp.cards_played.length }}枚</small>
         </div>
       </div>
+      <level-pick v-model="level"></level-pick>
       <div class="start-btns">
         <button type="button" class="btn primary big" @click="start_game(human_index===0 ? 'first' : 'second')">同じ手番でもう一度</button>
         <button type="button" class="btn big" @click="start_game(human_index===0 ? 'second' : 'first')">手番を変えてもう一度</button>
@@ -259,8 +270,10 @@
 <script src="vue.min.js"></script>
 <script src="math.min.js"></script>
 <script src="weights.js"></script>
-<script src="ai.js?v=9"></script>
-<script src="game.js?v=9"></script>
-<script src="app.js?v=9"></script>
+<script src="ai.js?v=10"></script>
+<script src="game.js?v=10"></script>
+<script src="strong_weights.js?v=10"></script>
+<script src="strong.js?v=10"></script>
+<script src="app.js?v=10"></script>
 </body>
 </html>
