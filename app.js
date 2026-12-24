@@ -550,3 +550,22 @@ var app = new Vue({
         }
     }
 });
+
+// PC：画面の高さが足りないときは全体を縮めて、1画面に収める
+(function () {
+    function fitScreen() {
+        var el = document.getElementById('app');
+        if (!el) { return; }
+        var h = window.innerHeight, w = window.innerWidth;
+        if (w < 900 || h < 480) {
+            el.style.zoom = '';
+            document.documentElement.style.removeProperty('--appH');
+            return;
+        }
+        var z = Math.min(1, h / 800);
+        el.style.zoom = z < 1 ? String(z) : '';
+        document.documentElement.style.setProperty('--appH', (h / z) + 'px');
+    }
+    window.addEventListener('resize', fitScreen);
+    fitScreen();
+})();

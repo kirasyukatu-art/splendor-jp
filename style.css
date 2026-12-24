@@ -382,9 +382,9 @@ em { font-style: normal; }
 }
 
 /* ---------- PC：スクロールなしで1画面に収める ---------- */
-@media (min-width: 900px) and (min-height: 760px) {
+@media (min-width: 900px) and (min-height: 480px) {
   html, body { height: 100%; overflow: hidden; }
-  #app { height: 100vh; height: 100dvh; display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; }
+  #app { height: var(--appH, 100dvh); display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; }
   .status { padding-top: 4px; padding-bottom: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 14px; max-width: 1500px; margin: 0 auto; width: 100%; padding-left: 14px; padding-right: 14px; }
   .status-last { margin-top: 0; padding: 2px 9px; }
   .layout {
@@ -417,5 +417,5 @@ em { font-style: normal; }
   .ab-inner .ab-actions { flex: none; width: 360px; }
   .tier-row { align-items: start; }
   .card.deckcard { overflow: hidden; }
-  .market { width: max(420px, calc((100dvh - 430px) * 25 / 21 + 24px)); }
+  .market { width: max(420px, calc((var(--appH, 100dvh) - 430px) * 25 / 21 + 24px)); }
 }
