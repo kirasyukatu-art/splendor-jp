@@ -1,0 +1,552 @@
+/* 宝石の煌めき AI対戦 ― 画面（Vue 2）
+   ゲームのルールは game.js、AIは ai.js（Lapidary AI）をそのまま利用しています。 */
+
+var GEM_NAME = {white: 'ダイヤモンド', blue: 'サファイア', green: 'エメラルド',
+                red: 'ルビー', black: 'オニキス', gold: 'ゴールド'};
+var GEM_SHORT = {white: 'ダイヤ', blue: 'サファイア', green: 'エメラルド',
+                 red: 'ルビー', black: 'オニキス', gold: 'ゴールド'};
+
+// game.js が使うシャッフル（Fisher-Yates）
+function shuffle(array) {
+    var n = array.length, t, i;
+    while (n) {
+        i = Math.random() * n-- | 0;
+        t = array[n];
+        array[n] = array[i];
+        array[i] = t;
+    }
+    return array;
+}
+
+/* ---------- 宝石アイコン（SVG） ---------- */
+function gemSvg(c, size) {
+    var s = '';
+    if (c === 'white') {
+        s = '<polygon points="6,3 18,3 23,9 12,22 1,9" fill="url(#gg-white)" stroke="#7d93ad" stroke-width="1" stroke-linejoin="round"/>' +
+            '<path d="M1 9H23M6 3l3 6 3-6 3 6 3-6M9 9l3 13 3-13" fill="none" stroke="#7d93ad" stroke-width=".7" stroke-linejoin="round"/>';
+    } else if (c === 'blue') {
+        s = '<ellipse cx="12" cy="12" rx="8.2" ry="10.6" fill="url(#gg-blue)" stroke="#1a3a9c" stroke-width="1"/>' +
+            '<ellipse cx="12" cy="12" rx="4.4" ry="6.4" fill="none" stroke="#fff" stroke-opacity=".55" stroke-width=".8"/>' +
+            '<path d="M8.4 6.6c1-1.2 2.2-1.8 3.6-1.8" stroke="#fff" stroke-opacity=".85" stroke-width="1.3" fill="none" stroke-linecap="round"/>';
+    } else if (c === 'green') {
+        s = '<polygon points="7.5,1.5 16.5,1.5 21.5,6.5 21.5,17.5 16.5,22.5 7.5,22.5 2.5,17.5 2.5,6.5" fill="url(#gg-green)" stroke="#0b6b3e" stroke-width="1" stroke-linejoin="round"/>' +
+            '<polygon points="8.6,6 15.4,6 18,8.6 18,15.4 15.4,18 8.6,18 6,15.4 6,8.6" fill="none" stroke="#fff" stroke-opacity=".5" stroke-width=".8"/>';
+    } else if (c === 'red') {
+        s = '<circle cx="12" cy="12" r="10.4" fill="url(#gg-red)" stroke="#8f0f2a" stroke-width="1"/>' +
+            '<path d="M12 4.5L17.5 8.5V15.5L12 19.5L6.5 15.5V8.5Z" fill="none" stroke="#fff" stroke-opacity=".5" stroke-width=".8" stroke-linejoin="round"/>' +
+            '<path d="M12 4.5V19.5M6.5 8.5L17.5 15.5M17.5 8.5L6.5 15.5" stroke="#fff" stroke-opacity=".25" stroke-width=".7"/>';
+    } else if (c === 'black') {
+        s = '<polygon points="12,1.5 21.2,6.8 21.2,17.2 12,22.5 2.8,17.2 2.8,6.8" fill="url(#gg-black)" stroke="#000" stroke-width="1" stroke-linejoin="round"/>' +
+            '<path d="M12 1.5V22.5M2.8 6.8L21.2 17.2M21.2 6.8L2.8 17.2" stroke="#fff" stroke-opacity=".2" stroke-width=".7"/>';
+    } else {
+        s = '<circle cx="12" cy="12" r="10.4" fill="url(#gg-gold)" stroke="#9a6a00" stroke-width="1"/>' +
+            '<circle cx="12" cy="12" r="7.4" fill="none" stroke="#fff" stroke-opacity=".6" stroke-width=".8"/>' +
+            '<path d="M12 6.4l1.6 3.5 3.8.4-2.9 2.5.9 3.7-3.4-2-3.4 2 .9-3.7-2.9-2.5 3.8-.4Z" fill="#fff" fill-opacity=".9"/>';
+    }
+    return '<svg viewBox="0 0 24 24" width="' + size + '" height="' + size + '" aria-hidden="true">' + s + '</svg>';
+}
+
+/* ---------- 行動の説明文（日本語） ---------- */
+function gemsInline(g, signed) {
+    var html = '';
+    for (var i = 0; i < all_colours.length; i++) {
+        var c = all_colours[i];
+        var n = g[c];
+        if (n) {
+            html += '<span class="mv-g">' + gemSvg(c, 15) + '<b>' + (signed && n > 0 ? '+' : '') + n + '</b></span>';
+        }
+    }
+    return html;
+}
+
+function cardBrief(card) {
+    return '<span class="mv-card ' + card.colour + '">' + gemSvg(card.colour, 14) +
+        '<b>' + card.points + '点</b></span>';
+}
+
+function describeMove(move) {
+    var a = move.action;
+    var g = move.gems || {};
+    if (a === 'gems') {
+        var got = {}, back = {}, anyGot = false, anyBack = false;
+        for (var i = 0; i < all_colours.length; i++) {
+            var c = all_colours[i];
+            if (g[c] > 0) { got[c] = g[c]; anyGot = true; }
+            if (g[c] < 0) { back[c] = -g[c]; anyBack = true; }
+        }
+        if (!anyGot && !anyBack) { return 'パスした'; }
+        var t = '宝石を取った ' + gemsInline(got);
+        if (anyBack) { t += ' ／ 返した ' + gemsInline(back); }
+        return t;
+    }
+    if (a === 'reserve') {
+        var from = move.index === -1 ? 'Lv' + move.tier + 'の山札から1枚予約した（非公開）'
+                                     : 'Lv' + move.tier + 'の ' + cardBrief(move.card) + ' を予約した';
+        if (g.gold > 0) { from += ' ／ ゴールドを1個もらった'; }
+        return from;
+    }
+    // 購入
+    var paid = gemsInline(g);
+    return cardBrief(move.card) + ' を購入した ／ 支払い ' + (paid || 'なし（無料）');
+}
+
+/* ---------- 部品 ---------- */
+Vue.component('gem-icon', {
+    props: {colour: String, size: {type: Number, default: 0}},
+    computed: {
+        svg: function () { return gemSvg(this.colour, '100%'); },
+        style: function () {
+            return this.size ? {width: this.size + 'px', height: this.size + 'px'} : {};
+        }
+    },
+    template: '<span class="gi" :style="style" v-html="svg"></span>'
+});
+
+Vue.component('card-view', {
+    props: {
+        card: Object, selected: Boolean, affordable: Boolean,
+        missing: {type: Number, default: 0},
+        back: Boolean, interactive: {type: Boolean, default: true}
+    },
+    computed: {
+        costs: function () {
+            var out = [];
+            for (var i = 0; i < colours.length; i++) {
+                var c = colours[i];
+                if (this.card.gems[c] > 0) { out.push({colour: c, n: this.card.gems[c]}); }
+            }
+            return out;
+        },
+        label: function () {
+            if (this.back) { return '非公開の予約カード'; }
+            var cost = this.costs.map(function (x) { return GEM_SHORT[x.colour] + x.n; }).join('、');
+            return GEM_NAME[this.card.colour] + 'のカード、' + this.card.points + '点、コスト ' + cost;
+        }
+    },
+    template: '' +
+    '<button type="button" class="card" :class="back ? \'back\' : [card.colour, {selected: selected, affordable: affordable, still: !interactive}]" ' +
+    '        @click="interactive && $emit(\'pick\')" :aria-label="label" :tabindex="interactive ? 0 : -1">' +
+    '  <template v-if="back">' +
+    '    <span class="back-mark">予約</span><span class="back-sub">非公開</span><span class="back-lv">Lv{{ card.tier }}</span>' +
+    '  </template>' +
+    '  <template v-else>' +
+    '    <span class="c-mark"><gem-icon :colour="card.colour"></gem-icon></span>' +
+    '    <span class="c-top">' +
+    '      <span class="c-points" v-if="card.points > 0">{{ card.points }}</span>' +
+    '      <span class="c-bonus"><gem-icon :colour="card.colour"></gem-icon></span>' +
+    '    </span>' +
+    '    <span class="c-costs"><span v-for="x in costs" :key="x.colour" class="chip" :class="x.colour">{{ x.n }}</span></span>' +
+    '    <span class="c-flag ok" v-if="affordable">買える</span>' +
+    '    <span class="c-flag need" v-else-if="missing > 0">あと{{ missing }}</span>' +
+    '  </template>' +
+    '</button>'
+});
+
+Vue.component('deck-view', {
+    props: {tier: Number, count: Number, selected: Boolean},
+    template: '' +
+    '<button type="button" class="card deckcard" :class="{selected: selected, empty: count === 0}" :disabled="count === 0" ' +
+    '        @click="$emit(\'pick\')" :aria-label="\'レベル\' + tier + \'の山札、残り\' + count + \'枚。タップして山札から予約\'">' +
+    '  <span class="d-lv">Lv{{ tier }}</span>' +
+    '  <span class="d-dots"><i v-for="n in tier" :key="n"></i></span>' +
+    '  <span class="d-count">残り{{ count }}枚</span>' +
+    '  <span class="d-hint">山札から予約</span>' +
+    '</button>'
+});
+
+Vue.component('noble-tile', {
+    props: {noble: Object, mine: Object},
+    computed: {
+        reqs: function () {
+            var out = [];
+            for (var i = 0; i < colours.length; i++) {
+                var c = colours[i];
+                if (this.noble.cards[c] > 0) {
+                    out.push({colour: c, need: this.noble.cards[c],
+                              have: Math.min(this.mine[c], this.noble.cards[c])});
+                }
+            }
+            return out;
+        }
+    },
+    template: '' +
+    '<div class="noble">' +
+    '  <span class="n-pts">{{ noble.points }}<small>点</small></span>' +
+    '  <span class="n-req">' +
+    '    <span v-for="r in reqs" :key="r.colour" class="chip sq" :class="[r.colour, {done: r.have >= r.need}]">' +
+    '      <i>{{ r.have }}</i><em>/{{ r.need }}</em>' +
+    '    </span>' +
+    '  </span>' +
+    '</div>'
+});
+
+Vue.component('res-strip', {
+    props: {player: Object, is_me: Boolean, discarding: Boolean},
+    computed: {
+        total: function () { return this.player.total_num_gems(); },
+        all_colours: function () { return all_colours; },
+        colours: function () { return colours; }
+    },
+    methods: {
+        name: function (c) { return GEM_NAME[c]; }
+    },
+    template: '' +
+    '<div class="res" :class="{me: is_me}">' +
+    '  <div class="res-label">宝石<em :class="{over: total > 10}">{{ total }}/10</em></div>' +
+    '  <button type="button" v-for="c in all_colours" :key="\'g\' + c" class="res-gem" ' +
+    '          :class="[c, {zero: player.gems[c] === 0, tap: discarding && is_me && player.gems[c] > 0}]" ' +
+    '          :disabled="!(discarding && is_me && player.gems[c] > 0)" @click="$emit(\'gem\', c)" ' +
+    '          :aria-label="name(c) + \'を\' + player.gems[c] + \'個持っている\'">' +
+    '    <gem-icon :colour="c"></gem-icon><b>{{ player.gems[c] }}</b>' +
+    '  </button>' +
+    '  <div class="res-label">カード<em>{{ player.cards_played.length }}枚</em></div>' +
+    '  <div v-for="c in colours" :key="\'b\' + c" class="res-bonus" :class="[c, {zero: player.card_colours[c] === 0}]" ' +
+    '       :aria-label="name(c) + \'のボーナス \' + player.card_colours[c]">' +
+    '    <b>{{ player.card_colours[c] }}</b>' +
+    '  </div>' +
+    '  <div class="res-note">ボーナス</div>' +
+    '  <template v-if="is_me">' +
+    '    <div class="res-label">使える数<em>合計</em></div>' +
+    '    <div v-for="c in colours" :key="\'t\' + c" class="res-sum" :class="{zero: player.gems[c] + player.card_colours[c] === 0}">' +
+    '      {{ player.gems[c] + player.card_colours[c] }}' +
+    '    </div>' +
+    '    <div class="res-note">+金{{ player.gems.gold }}</div>' +
+    '  </template>' +
+    '</div>'
+});
+
+Vue.component('player-panel', {
+    props: {
+        player: Object, is_me: Boolean, name: String, order_label: String,
+        active: Boolean, discarding: Boolean,
+        selected_hand: {type: Number, default: -1}, mine_for_afford: Object
+    },
+    computed: {
+        pct: function () { return Math.min(100, Math.round(this.player.score / 15 * 100)); },
+        slots: function () { return [0, 1, 2]; }
+    },
+    methods: {
+        card_at: function (i) { return this.player.cards_in_hand[i]; },
+        is_blind: function (card) {
+            return !this.is_me && this.player.blind_reserved.indexOf(card) >= 0;
+        },
+        can_buy: function (card) {
+            return !!this.mine_for_afford && this.mine_for_afford.can_afford(card)[0];
+        },
+        missing: function (card) {
+            if (!this.mine_for_afford) { return 0; }
+            var r = this.mine_for_afford.can_afford(card);
+            return r[0] ? 0 : r[1];
+        }
+    },
+    template: '' +
+    '<section class="panel" :class="[is_me ? \'me\' : \'opp\', {active: active}]">' +
+    '  <div class="p-head">' +
+    '    <span class="avatar">{{ is_me ? \'あ\' : \'AI\' }}</span>' +
+    '    <span class="p-name">{{ name }}<small>{{ order_label }}</small></span>' +
+    '    <span class="p-score"><b>{{ player.score }}</b><small>/ 15点</small></span>' +
+    '  </div>' +
+    '  <div class="p-bar" role="img" :aria-label="\'得点 \' + player.score + \'点\'"><i :style="{width: pct + \'%\'}"></i></div>' +
+    '  <res-strip :player="player" :is_me="is_me" :discarding="discarding" @gem="$emit(\'gem\', $event)"></res-strip>' +
+    '  <div class="p-sub">予約したカード<em>{{ player.cards_in_hand.length }}/3</em></div>' +
+    '  <div class="hand-grid" v-if="is_me || player.cards_in_hand.length > 0">' +
+    '    <template v-for="i in slots">' +
+    '      <card-view v-if="card_at(i)" :key="\'h\' + i" :card="card_at(i)" :back="is_blind(card_at(i))" ' +
+    '                 :interactive="is_me" :selected="is_me && selected_hand === i" ' +
+    '                 :affordable="is_me && can_buy(card_at(i))" :missing="is_me ? missing(card_at(i)) : 0" ' +
+    '                 @pick="$emit(\'hand_pick\', i)"></card-view>' +
+    '      <div v-else :key="\'h\' + i" class="slot-empty">空き</div>' +
+    '    </template>' +
+    '  </div>' +
+    '  <template v-if="player.nobles.length">' +
+    '    <div class="p-sub">来た貴族<em>{{ player.nobles.length }}人</em></div>' +
+    '    <div class="nobles small"><noble-tile v-for="(n, i) in player.nobles" :key="\'pn\' + i" :noble="n" :mine="player.card_colours"></noble-tile></div>' +
+    '  </template>' +
+    '</section>'
+});
+
+/* ---------- 本体 ---------- */
+var app = new Vue({
+    el: '#app',
+    data: function () {
+        return {
+            state: new GameState(),
+            started: false,
+            human_index: 0,
+            sel: null,                       // {type:'market'|'hand'|'deck', tier, index}
+            gem_pick: {white: 0, blue: 0, green: 0, red: 0, black: 0},
+            discarding: false,
+            winner_index: null,
+            ai_thinking: false,
+            last_ai_html: '',
+            show_menu: false,
+            show_result: false,
+            show_log: false
+        };
+    },
+    computed: {
+        colours: function () { return colours; },
+        all_colours: function () { return all_colours; },
+        me: function () { return this.state.players[this.human_index]; },
+        opp: function () { return this.state.players[1 - this.human_index]; },
+        my_turn: function () {
+            return this.started && this.winner_index === null && !this.ai_thinking &&
+                this.state.current_player_index === this.human_index;
+        },
+        pick_total: function () {
+            var t = 0;
+            for (var i = 0; i < colours.length; i++) { t += this.gem_pick[colours[i]]; }
+            return t;
+        },
+        avail_colours: function () {
+            var n = 0;
+            for (var i = 0; i < colours.length; i++) {
+                if (this.state.supply_gems[colours[i]] > 0) { n += 1; }
+            }
+            return n;
+        },
+        can_confirm: function () {
+            var kinds = 0;
+            for (var i = 0; i < colours.length; i++) {
+                if (this.gem_pick[colours[i]] > 0) { kinds += 1; }
+            }
+            if (this.pick_total === 2 && kinds === 1) { return true; }          // 同じ色を2個
+            return kinds === this.pick_total && this.pick_total > 0 &&
+                this.pick_total === Math.min(3, this.avail_colours);             // 違う色を3個
+        },
+        pick_hint: function () {
+            var need = Math.min(3, this.avail_colours);
+            if (this.pick_total === 1) {
+                return '違う色をあと' + (need - 1) + '種類、または同じ色をもう1個';
+            }
+            if (this.pick_total === 2) {
+                return '違う色をあと' + (need - 2) + '種類選んでください';
+            }
+            return '';
+        },
+        sel_card: function () {
+            if (!this.sel) { return null; }
+            if (this.sel.type === 'market') { return this.state.cards_in_market[this.sel.tier][this.sel.index]; }
+            if (this.sel.type === 'hand') { return this.me.cards_in_hand[this.sel.index]; }
+            return null;
+        },
+        sel_afford: function () {
+            return this.sel_card ? this.me.can_afford(this.sel_card) : [false, 0];
+        },
+        sel_can_buy: function () { return !!this.sel_card && this.sel_afford[0]; },
+        sel_can_reserve: function () {
+            if (!this.sel || this.sel.type === 'hand') { return false; }
+            return this.me.cards_in_hand.length < 3;
+        },
+        sel_title: function () {
+            if (!this.sel) { return ''; }
+            if (this.sel.type === 'deck') {
+                return 'Lv' + this.sel.tier + 'の山札（残り' + this.state.cards_in_deck[this.sel.tier].length + '枚）';
+            }
+            var c = this.sel_card;
+            if (!c) { return ''; }
+            return 'Lv' + c.tier + ' ・ ' + c.points + '点 ・ ' + gemSvg(c.colour, 16) + ' ' + GEM_NAME[c.colour] + 'のボーナス';
+        },
+        sel_sub: function () {
+            if (!this.sel) { return ''; }
+            var parts = [];
+            if (this.sel.type === 'deck') {
+                parts.push('どのカードが来るかは見えません（相手にも非公開）');
+            } else if (this.sel_afford[0]) {
+                var cost = this.sel_afford[1], paid = {};
+                for (var i = 0; i < all_colours.length; i++) { paid[all_colours[i]] = cost[all_colours[i]]; }
+                var html = gemsInline(paid);
+                parts.push('支払い：' + (html || 'なし（無料）'));
+            } else {
+                parts.push('宝石があと' + this.sel_afford[1] + '個足りません');
+            }
+            if (this.sel.type !== 'hand') {
+                if (this.me.cards_in_hand.length >= 3) {
+                    parts.push('予約は3枚までです');
+                } else if (this.state.supply_gems.gold > 0) {
+                    parts.push('予約するとゴールドを1個もらえます');
+                } else {
+                    parts.push('ゴールドは残っていません');
+                }
+            }
+            return parts.join(' ／ ');
+        },
+        any_buy: function () {
+            var t, i, cards;
+            for (t = 1; t <= 3; t++) {
+                cards = this.state.cards_in_market[t];
+                for (i = 0; i < cards.length; i++) { if (this.me.can_afford(cards[i])[0]) { return true; } }
+            }
+            for (i = 0; i < this.me.cards_in_hand.length; i++) {
+                if (this.me.can_afford(this.me.cards_in_hand[i])[0]) { return true; }
+            }
+            return false;
+        },
+        can_pass: function () {
+            return this.my_turn && !this.discarding && this.avail_colours === 0 &&
+                this.me.cards_in_hand.length >= 3 && !this.any_buy;
+        },
+        log_items: function () {
+            var items = [];
+            var moves = this.state.moves;
+            for (var i = moves.length - 1; i >= 0; i--) {
+                var mine = (i % 2) === this.human_index;
+                items.push({i: i, round: Math.floor(i / 2) + 1, mine: mine,
+                            who: mine ? 'あなた' : 'AI', html: describeMove(moves[i])});
+            }
+            return items;
+        }
+    },
+    methods: {
+        gem_label: function (c) { return GEM_NAME[c]; },
+        gem_short: function (c) { return GEM_SHORT[c]; },
+
+        /* --- ゲームの開始 --- */
+        start_game: function (choice) {
+            if (this.timer) { clearTimeout(this.timer); this.timer = null; }
+            var idx = choice === 'first' ? 0 : choice === 'second' ? 1 : (Math.random() < 0.5 ? 0 : 1);
+            this.state = new GameState();
+            this.human_index = idx;
+            this.sel = null;
+            this.clear_pick();
+            this.discarding = false;
+            this.winner_index = null;
+            this.ai_thinking = false;
+            this.last_ai_html = '';
+            this.show_menu = false;
+            this.show_result = false;
+            this.show_log = false;
+            this.started = true;
+            window.scrollTo(0, 0);
+            this.begin_turn();
+        },
+
+        /* --- 手番の進行 --- */
+        begin_turn: function () {
+            var w = this.state.has_winner();
+            if (this.state.current_player_index === 0 && w !== null) {   // ラウンド終了時に判定
+                this.winner_index = w;
+                this.show_result = true;
+                this.ai_thinking = false;
+                return;
+            }
+            if (this.state.current_player_index !== this.human_index) {
+                this.schedule_ai();
+            }
+        },
+        end_turn: function () {
+            this.sel = null;
+            this.clear_pick();
+            this.state.increment_player();
+            this.begin_turn();
+        },
+        schedule_ai: function () {
+            var self = this;
+            this.ai_thinking = true;
+            this.timer = setTimeout(function () { self.do_ai(); }, 700);
+        },
+        do_ai: function () {
+            this.timer = null;
+            var move;
+            try {
+                move = ai.make_move(this.state);
+            } catch (e) {                               // 万一AIが失敗しても止まらないように
+                var moves = this.state.get_valid_moves();
+                move = moves[Math.floor(Math.random() * moves.length)];
+            }
+            this.state.make_move(move);                 // 手番は make_move の中で進む
+            this.last_ai_html = describeMove(move);
+            this.ai_thinking = false;
+            this.begin_turn();
+        },
+
+        /* --- 自分の行動 --- */
+        after_my_move: function () {
+            this.sel = null;
+            this.clear_pick();
+            if (this.me.total_num_gems() > 10) {
+                this.discarding = true;
+            } else {
+                this.discarding = false;
+                this.end_turn();
+            }
+        },
+        discard_gem: function (c) {
+            if (!this.discarding || this.me.gems[c] <= 0) { return; }
+            this.me.gems[c] -= 1;
+            this.state.supply_gems[c] += 1;
+            if (this.me.total_num_gems() <= 10) {
+                this.discarding = false;
+                this.end_turn();
+            }
+        },
+        pass_turn: function () {
+            this.state.make_move({action: 'gems', gems: {}}, false);
+            this.end_turn();
+        },
+
+        /* 宝石 */
+        tap_supply: function (c) {
+            if (!this.my_turn || this.discarding) { return; }
+            this.sel = null;
+            var sel = this.gem_pick, supply = this.state.supply_gems;
+            var twos = false, total = this.pick_total;
+            for (var i = 0; i < colours.length; i++) { if (sel[colours[i]] === 2) { twos = true; } }
+            if (supply[c] <= 0 || twos) { return; }
+            if (sel[c] === 0 && total < 3) { sel[c] = 1; }
+            else if (sel[c] === 1 && total === 1 && supply[c] >= 4) { sel[c] = 2; }
+            else if (sel[c] >= 1) { this.unpick(c); }       // 取れないときは1個戻す
+        },
+        unpick: function (c) { if (this.gem_pick[c] > 0) { this.gem_pick[c] -= 1; } },
+        clear_pick: function () {
+            for (var i = 0; i < colours.length; i++) { this.gem_pick[colours[i]] = 0; }
+        },
+        confirm_gems: function () {
+            if (!this.can_confirm) { return; }
+            var gems = {};
+            for (var i = 0; i < colours.length; i++) {
+                if (this.gem_pick[colours[i]] > 0) { gems[colours[i]] = this.gem_pick[colours[i]]; }
+            }
+            this.state.make_move({action: 'gems', gems: gems}, false);
+            this.after_my_move();
+        },
+
+        /* カード */
+        is_sel: function (type, tier, index) {
+            var s = this.sel;
+            if (!s || s.type !== type) { return false; }
+            if (type === 'deck') { return s.tier === tier; }
+            return s.tier === tier && s.index === index;
+        },
+        choose: function (s) {
+            if (!this.my_turn || this.discarding) { return; }
+            this.clear_pick();
+            var same = this.sel && this.sel.type === s.type && this.sel.tier === s.tier && this.sel.index === s.index;
+            this.sel = same ? null : s;
+        },
+        pick_market: function (tier, index) { this.choose({type: 'market', tier: tier, index: index}); },
+        pick_deck: function (tier) { this.choose({type: 'deck', tier: tier, index: -1}); },
+        pick_hand: function (index) { this.choose({type: 'hand', tier: 0, index: index}); },
+
+        buy_selected: function () {
+            if (!this.sel_can_buy) { return; }
+            var s = this.sel, cost = this.sel_afford[1];
+            var gems = {};
+            for (var i = 0; i < all_colours.length; i++) { gems[all_colours[i]] = cost[all_colours[i]]; }
+            if (s.type === 'hand') {
+                this.state.make_move({action: 'buy_reserved', index: s.index, gems: gems}, false);
+            } else {
+                this.state.make_move({action: 'buy_available', tier: s.tier, index: s.index, gems: gems}, false);
+            }
+            this.after_my_move();
+        },
+        reserve_selected: function () {
+            if (!this.sel_can_reserve) { return; }
+            var s = this.sel;
+            var gold = this.state.supply_gems.gold > 0 ? 1 : 0;
+            this.state.make_move({action: 'reserve', tier: s.tier, index: s.type === 'deck' ? -1 : s.index,
+                                  gems: {gold: gold}}, false);
+            this.after_my_move();
+        }
+    }
+});

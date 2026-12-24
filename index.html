@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>宝石の煌めき ― AI対戦</title>
+<meta name="claude:search" content="ボードゲーム『宝石の煌めき（Splendor）』を2人用でAIと対戦できるページ。宝石を集めてカードを買い、先に15点を目指す。スマホでも遊べるレイアウトで、予約や宝石の返却にも対応。Lapidary AIという学習済みAIを利用した日本語版。">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0a1620">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- 宝石アイコン用のグラデーション（画面には出ない） -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <defs>
+    <linearGradient id="gg-white" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset=".55" stop-color="#cfe6f8"/><stop offset="1" stop-color="#f3fbff"/></linearGradient>
+    <linearGradient id="gg-blue" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8fb9ff"/><stop offset=".6" stop-color="#2f62e6"/><stop offset="1" stop-color="#18399e"/></linearGradient>
+    <linearGradient id="gg-green" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#86f2b8"/><stop offset=".6" stop-color="#14a864"/><stop offset="1" stop-color="#0a6a3d"/></linearGradient>
+    <linearGradient id="gg-red" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff93a2"/><stop offset=".6" stop-color="#d7254a"/><stop offset="1" stop-color="#8f0f2a"/></linearGradient>
+    <linearGradient id="gg-black" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#868c9c"/><stop offset=".55" stop-color="#2b2e37"/><stop offset="1" stop-color="#0b0c10"/></linearGradient>
+    <linearGradient id="gg-gold" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff2a8"/><stop offset=".55" stop-color="#f0bf2a"/><stop offset="1" stop-color="#b07a00"/></linearGradient>
+  </defs>
+</svg>
+
+<div id="app" v-cloak>
+
+  <!-- ===== 上部バー ===== -->
+  <header class="topbar">
+    <div class="brand">
+      <gem-icon colour="blue" :size="26"></gem-icon>
+      <div class="brand-text"><b>宝石の煌めき</b><small>AI対戦</small></div>
+    </div>
+    <div class="turn-pill" v-if="started && winner_index===null" :class="my_turn ? 'me' : 'ai'">
+      <template v-if="my_turn">あなたの番</template>
+      <template v-else>AIの番</template>
+      <small><span class="long">ラウンド</span><span class="short">R</span>{{ state.round_number }}</small>
+    </div>
+    <div class="turn-pill done" v-else-if="started">ゲーム終了</div>
+    <button type="button" class="icon-btn" @click="show_menu=true" aria-label="メニュー">
+      <span class="burger"></span>
+    </button>
+  </header>
+
+  <!-- ===== 状況メッセージ ===== -->
+  <div class="status" v-if="started">
+    <div class="status-line" v-if="winner_index===null">
+      <template v-if="discarding"><b class="warn">宝石を{{ me.total_num_gems() - 10 }}個戻してください</b></template>
+      <template v-else-if="my_turn">宝石を取るか、カードを買う・予約するか選んでください</template>
+      <template v-else><span class="spinner"></span> AIが考えています…</template>
+    </div>
+    <div class="status-line" v-else>決着がつきました</div>
+    <div class="status-last" v-if="last_ai_html" v-html="'AIの直前の手：' + last_ai_html"></div>
+  </div>
+
+  <main class="layout" v-if="started">
+
+    <!-- 相手 -->
+    <player-panel class="area-opp"
+        :player="opp" :is_me="false" name="AI" :order_label="human_index===0 ? '後手' : '先手'"
+        :active="state.current_player_index!==human_index && winner_index===null"
+        :discarding="false">
+    </player-panel>
+
+    <!-- 場（貴族・カード・宝石） -->
+    <section class="board area-board">
+
+      <div class="sec-title">貴族 <small>必要なカードの数をそろえると自動で来ます（3点）</small></div>
+      <div class="nobles">
+        <noble-tile v-for="(n, i) in state.nobles" :key="'n'+i" :noble="n" :mine="me.card_colours"></noble-tile>
+      </div>
+
+      <div class="sec-title">カード <small>タップして購入・予約</small></div>
+      <div class="market">
+        <div class="tier-row" v-for="t in [3,2,1]" :key="t">
+          <deck-view :tier="t" :count="state.cards_in_deck[t].length"
+                     :selected="is_sel('deck', t)" @pick="pick_deck(t)"></deck-view>
+          <card-view v-for="(card, i) in state.cards_in_market[t]" :key="'m'+t+'-'+i"
+                     :card="card"
+                     :selected="is_sel('market', t, i)"
+                     :affordable="me.can_afford(card)[0]"
+                     :missing="me.can_afford(card)[0] ? 0 : me.can_afford(card)[1]"
+                     @pick="pick_market(t, i)"></card-view>
+          <div class="slot-empty" v-for="k in (4 - state.cards_in_market[t].length)" :key="'e'+t+'-'+k"></div>
+        </div>
+      </div>
+
+      <div class="sec-title">場の宝石 <small>タップして取る（3種類を1個ずつ、または同じ色を2個）</small></div>
+      <div class="supply">
+        <button type="button" v-for="c in colours" :key="c" class="sup-gem"
+                :class="{picked: gem_pick[c]>0, empty: state.supply_gems[c]===0}"
+                :disabled="!my_turn || discarding"
+                @click="tap_supply(c)"
+                :aria-label="gem_label(c) + '、場に' + state.supply_gems[c] + '個'">
+          <gem-icon :colour="c" :size="40"></gem-icon>
+          <span class="sup-n">{{ state.supply_gems[c] }}</span>
+          <span class="sup-pick" v-if="gem_pick[c]>0">+{{ gem_pick[c] }}</span>
+          <span class="sup-name">{{ gem_short(c) }}</span>
+        </button>
+        <div class="sup-gem gold" :class="{empty: state.supply_gems.gold===0}" aria-label="ゴールド">
+          <gem-icon colour="gold" :size="40"></gem-icon>
+          <span class="sup-n">{{ state.supply_gems.gold }}</span>
+          <span class="sup-name">ゴールド</span>
+        </div>
+      </div>
+      <div class="sup-note">ゴールドは「予約」するともらえます。どの色の代わりにも使えます。</div>
+    </section>
+
+    <!-- 自分 -->
+    <player-panel class="area-me"
+        :player="me" :is_me="true" name="あなた" :order_label="human_index===0 ? '先手' : '後手'"
+        :active="my_turn || discarding"
+        :discarding="discarding"
+        :selected_hand="sel && sel.type==='hand' ? sel.index : -1"
+        :mine_for_afford="me"
+        @gem="discard_gem($event)"
+        @hand_pick="pick_hand($event)">
+    </player-panel>
+
+    <!-- 記録 -->
+    <section class="log area-log">
+      <button type="button" class="log-toggle" @click="show_log=!show_log">
+        行動の記録（{{ state.moves.length }}手） <span>{{ show_log ? '▲' : '▼' }}</span>
+      </button>
+      <ol class="log-list" v-if="show_log">
+        <li v-for="item in log_items" :key="item.i"><b :class="item.mine ? 'mine' : 'theirs'">R{{ item.round }} {{ item.who }}</b> <span v-html="item.html"></span></li>
+      </ol>
+    </section>
+
+  </main>
+
+  <!-- ===== 下部の操作バー ===== -->
+  <footer class="actionbar" v-if="started">
+    <div class="ab-inner">
+
+      <div class="ab-mine" v-if="winner_index===null">
+        <span class="am-score">あなた <b>{{ me.score }}</b>点</span>
+        <span class="am-group"><em>宝石</em>
+          <span v-for="c in all_colours" v-if="me.gems[c]>0" :key="'am'+c" class="am-item"><gem-icon :colour="c" :size="16"></gem-icon><b>{{ me.gems[c] }}</b></span>
+          <span v-if="me.total_num_gems()===0" class="am-none">なし</span>
+        </span>
+        <span class="am-group"><em>カード</em>
+          <span v-for="c in colours" v-if="me.card_colours[c]>0" :key="'ab'+c" class="am-bonus" :class="c">{{ me.card_colours[c] }}</span>
+          <span v-if="me.cards_played.length===0" class="am-none">なし</span>
+        </span>
+      </div>
+
+      <template v-if="winner_index!==null">
+        <div class="ab-text"><b>{{ winner_index===human_index ? 'あなたの勝ち！' : 'AIの勝ち' }}</b></div>
+        <div class="ab-actions">
+          <button type="button" class="btn" @click="show_result=true">結果を見る</button>
+          <button type="button" class="btn primary" @click="show_menu=true">新しいゲーム</button>
+        </div>
+      </template>
+
+      <template v-else-if="!my_turn && !discarding">
+        <div class="ab-text"><span class="spinner"></span> AIが考えています…</div>
+      </template>
+
+      <template v-else-if="discarding">
+        <div class="ab-text">宝石が10個を超えました。<b>自分の宝石</b>をタップして、<b>あと{{ me.total_num_gems() - 10 }}個</b>戻してください。</div>
+      </template>
+
+      <template v-else-if="pick_total>0">
+        <div class="ab-text">
+          取る宝石：
+          <button type="button" v-for="c in colours" v-if="gem_pick[c]>0" :key="'p'+c" class="mini-pick" @click="unpick(c)" :aria-label="gem_label(c)+'を1個戻す'">
+            <gem-icon :colour="c" :size="22"></gem-icon><b>×{{ gem_pick[c] }}</b>
+          </button>
+          <span class="ab-hint" v-if="!can_confirm">{{ pick_hint }}</span>
+        </div>
+        <div class="ab-actions">
+          <button type="button" class="btn ghost" @click="clear_pick">やり直し</button>
+          <button type="button" class="btn primary" :disabled="!can_confirm" @click="confirm_gems">この宝石を取る</button>
+        </div>
+      </template>
+
+      <template v-else-if="sel">
+        <div class="ab-text">
+          <div class="ab-title" v-html="sel_title"></div>
+          <div class="ab-sub" v-html="sel_sub"></div>
+        </div>
+        <div class="ab-actions">
+          <button type="button" class="btn ghost" @click="sel=null">閉じる</button>
+          <button type="button" class="btn" v-if="sel.type!=='hand'" :disabled="!sel_can_reserve" @click="reserve_selected">
+            {{ sel.type==='deck' ? '山札から予約' : '予約' }}
+          </button>
+          <button type="button" class="btn primary" v-if="sel.type!=='deck'" :disabled="!sel_can_buy" @click="buy_selected">購入</button>
+        </div>
+      </template>
+
+      <template v-else-if="can_pass">
+        <div class="ab-text">できる行動がありません。</div>
+        <div class="ab-actions"><button type="button" class="btn primary" @click="pass_turn">パス</button></div>
+      </template>
+
+      <template v-else>
+        <div class="ab-text ab-idle">
+          <b>あなたの番です。</b> 宝石をタップして取る／カードをタップして購入・予約
+        </div>
+      </template>
+
+    </div>
+  </footer>
+
+  <!-- ===== 開始シート ===== -->
+  <div class="sheet" v-if="!started">
+    <div class="sheet-card start">
+      <div class="start-gems">
+        <gem-icon colour="white" :size="34"></gem-icon><gem-icon colour="blue" :size="34"></gem-icon><gem-icon colour="green" :size="34"></gem-icon><gem-icon colour="red" :size="34"></gem-icon><gem-icon colour="black" :size="34"></gem-icon>
+      </div>
+      <h1>宝石の煌めき</h1>
+      <p class="sub">AI対戦（2人用）</p>
+      <p class="rule">先に<b>15点</b>に届いた人の勝ち。ラウンドの最後まで続けて、点数が同じならカードの少ない人の勝ちです。</p>
+      <div class="start-btns">
+        <button type="button" class="btn primary big" @click="start_game('first')">先手で始める</button>
+        <button type="button" class="btn big" @click="start_game('second')">後手で始める</button>
+        <button type="button" class="btn ghost big" @click="start_game('random')">おまかせ</button>
+      </div>
+      <p class="credit">AIは Lapidary AI（Alexander Taylor 作）を利用した非公式のファン用ページです。『宝石の煌めき』は Space Cowboys / Asmodee の商品です。</p>
+    </div>
+  </div>
+
+  <!-- ===== メニュー ===== -->
+  <div class="sheet" v-if="show_menu" @click.self="show_menu=false">
+    <div class="sheet-card">
+      <h2>メニュー</h2>
+      <p class="rule">新しいゲームを始めます。今のゲームは破棄されます。</p>
+      <div class="start-btns">
+        <button type="button" class="btn primary big" @click="start_game('first')">先手で始める</button>
+        <button type="button" class="btn big" @click="start_game('second')">後手で始める</button>
+        <button type="button" class="btn ghost big" @click="start_game('random')">おまかせ</button>
+        <button type="button" class="btn ghost" @click="show_menu=false">閉じる</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== 結果 ===== -->
+  <div class="sheet" v-if="winner_index!==null && show_result">
+    <div class="sheet-card result" :class="winner_index===human_index ? 'win' : 'lose'">
+      <h2>{{ winner_index===human_index ? 'あなたの勝ち！' : 'AIの勝ち' }}</h2>
+      <div class="result-rows">
+        <div class="result-row" :class="{w: winner_index===human_index}">
+          <span>あなた（{{ human_index===0 ? '先手' : '後手' }}）</span><b>{{ me.score }}点</b><small>カード{{ me.cards_played.length }}枚</small>
+        </div>
+        <div class="result-row" :class="{w: winner_index!==human_index}">
+          <span>AI（{{ human_index===0 ? '後手' : '先手' }}）</span><b>{{ opp.score }}点</b><small>カード{{ opp.cards_played.length }}枚</small>
+        </div>
+      </div>
+      <div class="start-btns">
+        <button type="button" class="btn primary big" @click="start_game(human_index===0 ? 'first' : 'second')">同じ手番でもう一度</button>
+        <button type="button" class="btn big" @click="start_game(human_index===0 ? 'second' : 'first')">手番を変えてもう一度</button>
+        <button type="button" class="btn ghost" @click="show_result=false">盤面を見る</button>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<script src="vue.min.js"></script>
+<script src="math.min.js"></script>
+<script src="weights.js"></script>
+<script src="ai.js"></script>
+<script src="game.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
