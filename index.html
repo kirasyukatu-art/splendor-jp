@@ -6,7 +6,7 @@
 <meta name="claude:search" content="ボードゲーム『宝石の煌めき（Splendor）』を2人用でAIと対戦できるページ。宝石を集めてカードを買い、先に15点を目指す。スマホでも遊べるレイアウトで、予約や宝石の返却にも対応。Lapidary AIという学習済みAIを利用した日本語版。">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0a1620">
-<link rel="stylesheet" href="style.css?v=8">
+<link rel="stylesheet" href="style.css?v=9">
 </head>
 <body>
 
@@ -28,7 +28,7 @@
   <header class="topbar">
     <div class="brand">
       <gem-icon colour="blue" :size="26"></gem-icon>
-      <div class="brand-text"><b>宝石の煌めき</b><small>AI対戦 v8</small></div>
+      <div class="brand-text"><b>宝石の煌めき</b><small>AI対戦 v9</small></div>
     </div>
     <div class="turn-pill" v-if="started && winner_index===null" :class="my_turn ? 'me' : 'ai'">
       <template v-if="my_turn">あなたの番</template>
@@ -259,8 +259,8 @@
 <script src="vue.min.js"></script>
 <script src="math.min.js"></script>
 <script src="weights.js"></script>
-<script src="ai.js?v=8"></script>
-<script src="game.js?v=8"></script>
-<script src="app.js?v=8"></script>
+<script src="ai.js?v=9"></script>
+<script src="game.js?v=9"></script>
+<script src="app.js?v=9"></script>
 </body>
 </html>
