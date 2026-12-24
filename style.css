@@ -164,6 +164,7 @@ em { font-style: normal; }
   display: grid; place-items: center; font-size: 11px; color: rgba(255, 255, 255, .35);
 }
 .panel.opp .hand-grid { max-width: 210px; }
+.hand-grid.none { display: none; }
 
 /* ---------- 場 ---------- */
 .board { display: flex; flex-direction: column; gap: 8px; }
@@ -389,11 +390,11 @@ em { font-style: normal; }
   .status-last { margin-top: 0; padding: 2px 9px; }
   .layout {
     max-width: 1500px; width: 100%; min-height: 0; padding: 6px 14px 8px; gap: 8px 22px;
-    grid-template-columns: 380px minmax(0, 1fr);
+    grid-template-columns: minmax(0, 700px) auto; justify-content: center; column-gap: 40px; overflow-y: auto;
     grid-template-rows: auto auto minmax(0, 1fr);
   }
-  .area-log { min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
-  .area-log .log-list { max-height: none; overflow: auto; }
+  .area-log { position: relative; }
+  .area-log .log-list { position: absolute; left: 0; right: 0; bottom: calc(100% + 6px); z-index: 20; max-height: 380px; padding: 6px 14px 12px; border-radius: 14px; background: #10222f; border: 1px solid rgba(255, 255, 255, .25); box-shadow: 0 -8px 28px rgba(0, 0, 0, .55); }
   .panel { padding: 8px 10px 10px; }
   .p-bar { margin: 4px 0 7px; }
   .hand-grid, .panel.opp .hand-grid { max-width: 220px; }
@@ -418,4 +419,32 @@ em { font-style: normal; }
   .tier-row { align-items: start; }
   .card.deckcard { overflow: hidden; }
   .market { width: max(420px, calc((var(--appH, 100dvh) - 430px) * 25 / 21 + 24px)); }
+}
+
+/* ---------- PC：左側を広く使う（表の右に予約カードを並べる） ---------- */
+@media (min-width: 900px) and (min-height: 480px) {
+  .panel { container-type: inline-size; padding: 10px 16px 12px; }
+  @container (min-width: 540px) {
+    .p-name { font-size: 18px; }
+    .p-score b, .panel.opp .p-score b { font-size: 38px; }
+    .p-score small { font-size: 14px; }
+    .p-body { display: grid; grid-template-columns: minmax(0, 1fr) 238px; gap: 18px; align-items: start; }
+    .res { grid-template-columns: 58px repeat(6, minmax(0, 1fr)); gap: 7px 6px; }
+    .res-label { font-size: 14px; }
+    .res-label em { font-size: 12px; }
+    .res-note { font-size: 11px; }
+    .res-gem { min-height: 72px; justify-content: center; }
+    .res-gem .gi { width: 36px; height: 36px; }
+    .res-gem b { font-size: 21px; }
+    .res-bonus { height: 44px; font-size: 22px; }
+    .res-sum { height: 34px; font-size: 18px; }
+    .panel.opp .res-gem { min-height: 64px; }
+    .panel.opp .res-gem .gi { width: 30px; height: 30px; }
+    .panel.opp .res-bonus { height: 40px; font-size: 20px; }
+    .p-side .p-sub, .panel.opp .p-side .p-sub { margin: 0 0 5px; font-size: 13px; }
+    .p-side .p-sub:nth-of-type(n+3), .panel.opp .p-side .p-sub:nth-of-type(n+3) { margin-top: 7px; }
+    .hand-grid, .panel.opp .hand-grid, .hand-grid.none { display: grid; max-width: none; }
+    .panel.opp .hand-grid { max-width: 200px; }
+    .nobles.small { grid-template-columns: repeat(3, 58px); }
+  }
 }

@@ -247,9 +247,11 @@ Vue.component('player-panel', {
     '    <span class="p-score"><b>{{ player.score }}</b><small>/ 15点</small></span>' +
     '  </div>' +
     '  <div class="p-bar" role="img" :aria-label="\'得点 \' + player.score + \'点\'"><i :style="{width: pct + \'%\'}"></i></div>' +
+    '  <div class="p-body">' +
     '  <res-strip :player="player" :is_me="is_me" :discarding="discarding" @gem="$emit(\'gem\', $event)"></res-strip>' +
+    '  <div class="p-side">' +
     '  <div class="p-sub">予約したカード<em>{{ player.cards_in_hand.length }}/3</em></div>' +
-    '  <div class="hand-grid" v-if="is_me || player.cards_in_hand.length > 0">' +
+    '  <div class="hand-grid" :class="{none: !is_me && player.cards_in_hand.length === 0}">' +
     '    <template v-for="i in slots">' +
     '      <card-view v-if="card_at(i)" :key="\'h\' + i" :card="card_at(i)" :back="is_blind(card_at(i))" ' +
     '                 :interactive="is_me" :selected="is_me && selected_hand === i" ' +
@@ -262,6 +264,8 @@ Vue.component('player-panel', {
     '    <div class="p-sub">来た貴族<em>{{ player.nobles.length }}人</em></div>' +
     '    <div class="nobles small"><noble-tile v-for="(n, i) in player.nobles" :key="\'pn\' + i" :noble="n" :mine="player.card_colours"></noble-tile></div>' +
     '  </template>' +
+    '  </div>' +
+    '  </div>' +
     '</section>'
 });
 
