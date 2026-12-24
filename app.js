@@ -251,7 +251,7 @@ Vue.component('player-panel', {
     '  <res-strip :player="player" :is_me="is_me" :discarding="discarding" @gem="$emit(\'gem\', $event)"></res-strip>' +
     '  <div class="p-side">' +
     '  <div class="p-sub">予約したカード<em>{{ player.cards_in_hand.length }}/3</em></div>' +
-    '  <div class="hand-grid" :class="{none: !is_me && player.cards_in_hand.length === 0}">' +
+    '  <div class="hand-grid" :class="{none: player.cards_in_hand.length === 0}">' +
     '    <template v-for="i in slots">' +
     '      <card-view v-if="card_at(i)" :key="\'h\' + i" :card="card_at(i)" :back="is_blind(card_at(i))" ' +
     '                 :interactive="is_me" :selected="is_me && selected_hand === i" ' +
@@ -470,6 +470,11 @@ var app = new Vue({
             this.clear_pick();
             if (this.me.total_num_gems() > 10) {
                 this.discarding = true;
+            // スマホ：戻す宝石をすぐ選べるように、自分の欄まで動かす
+            this.$nextTick(function () {
+                var el = document.querySelector('.area-me');
+                if (el && window.innerWidth < 900) { el.scrollIntoView({block: 'start'}); }
+            });
             } else {
                 this.discarding = false;
                 this.end_turn();

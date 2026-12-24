@@ -448,3 +448,9 @@ em { font-style: normal; }
     .nobles.small { grid-template-columns: repeat(3, 58px); }
   }
 }
+
+/* 自分 → 場 → AI の順（スマホ） */
+.area-me { order: 1; scroll-margin-top: 70px; }
+.area-board { order: 2; }
+.area-opp { order: 3; }
+.area-log { order: 4; }
