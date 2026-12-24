@@ -382,71 +382,71 @@ em { font-style: normal; }
   .topbar { gap: 6px; }
 }
 
-/* ---------- PC：スクロールなしで1画面に収める ---------- */
+/* ---------- PC：1画面に収める（#app は app.js が画面に合わせて拡大・縮小する） ---------- */
+.noble-badge { display: none; }
 @media (min-width: 900px) and (min-height: 480px) {
   html, body { height: 100%; overflow: hidden; }
   #app { height: var(--appH, 100dvh); display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; }
-  .status { padding-top: 4px; padding-bottom: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 14px; max-width: 1500px; margin: 0 auto; width: 100%; padding-left: 14px; padding-right: 14px; }
+  .status { display: flex; align-items: center; gap: 14px; max-width: 1560px; margin: 0 auto; width: 100%; padding: 6px 20px 0; min-height: 32px; }
   .status-last { margin-top: 0; padding: 2px 9px; }
   .layout {
-    max-width: 1500px; width: 100%; min-height: 0; padding: 6px 14px 8px; gap: 8px 22px;
-    grid-template-columns: minmax(0, 700px) auto; justify-content: center; column-gap: 40px; overflow-y: auto;
-    grid-template-rows: auto auto minmax(0, 1fr);
+    max-width: 1560px; width: 100%; min-height: 0; padding: 6px 20px 8px; gap: 10px 32px;
+    grid-template-columns: minmax(0, 740px) auto; justify-content: center;
+    grid-template-rows: minmax(0, 1.14fr) minmax(0, 1fr) auto; align-items: stretch;
   }
-  .area-log { position: relative; }
-  .area-log .log-list { position: absolute; left: 0; right: 0; bottom: calc(100% + 6px); z-index: 20; max-height: 380px; padding: 6px 14px 12px; border-radius: 14px; background: #10222f; border: 1px solid rgba(255, 255, 255, .25); box-shadow: 0 -8px 28px rgba(0, 0, 0, .55); }
-  .panel { padding: 8px 10px 10px; }
-  .p-bar { margin: 4px 0 7px; }
-  .hand-grid, .panel.opp .hand-grid { max-width: 220px; }
 
-  .board { gap: 5px; width: fit-content; max-width: 100%; margin: 0 auto; align-self: start; }
-  .sec-title { margin-top: 2px; font-size: 13px; }
+  /* 右：カードを主役に、貴族は横の列、宝石は下の段 */
+  .board {
+    display: grid; align-self: center; gap: 5px 16px;
+    grid-template-columns: auto 124px;
+    grid-template-areas: "t-card t-noble" "market nobles" "t-gem t-gem" "supply supply";
+  }
+  .t-noble { grid-area: t-noble; } .t-card { grid-area: t-card; } .t-gem { grid-area: t-gem; margin-top: 5px; }
+  .board > .nobles { grid-area: nobles; grid-template-columns: 1fr; grid-template-rows: repeat(3, minmax(0, 1fr)); align-items: center; max-width: none; gap: 8px; }
+  .market { grid-area: market; gap: 8px; max-width: none; width: min(calc((var(--appH, 100dvh) - 330px) * 25 / 21 + 32px), calc(var(--appW, 100vw) - 800px)); }
+  .tier-row { gap: 8px; align-items: start; }
+  .supply { grid-area: supply; max-width: none; gap: 10px; }
+  .sec-title { margin: 0; font-size: 14px; }
   .sec-title small, .sup-note { display: none; }
-  .nobles { grid-template-columns: repeat(3, 82px); max-width: none; gap: 8px; }
-  .market { gap: 6px; max-width: none; width: max(420px, calc((100dvh - 480px) * 25 / 21 + 24px)); }
-  .supply { max-width: none; width: 100%; }
-  .sup-gem { min-height: 68px; padding: 5px 2px 4px; }
-  .sup-gem .gi { width: 30px; height: 30px; }
-  .sup-n { font-size: 18px; }
-  .actionbar { position: static; padding: 8px 14px 10px; box-shadow: none; }
-  .ab-inner { min-height: 0; gap: 6px; }
-  .btn { min-height: 42px; }
-  .ab-inner { flex-direction: row; align-items: center; max-width: 1300px; gap: 28px; }
-  .ab-inner > * { margin: 0; }
-  .ab-mine { flex: none; }
-  .ab-inner .ab-text { flex: 1; min-width: 0; }
-  .ab-inner .ab-actions { flex: none; width: 360px; }
-  .tier-row { align-items: start; }
   .card.deckcard { overflow: hidden; }
-  .market { width: max(420px, calc((var(--appH, 100dvh) - 430px) * 25 / 21 + 24px)); }
-}
+  .sup-gem { min-height: 78px; display: grid; grid-template-columns: auto auto; justify-content: center; align-content: center; align-items: center; column-gap: 10px; padding: 6px; }
+  .sup-gem .gi { width: 44px; height: 44px; grid-row: 1 / 3; }
+  .sup-n { font-size: 26px; align-self: end; }
+  .sup-name { font-size: 11px; align-self: start; }
 
-/* ---------- PC：左側を広く使う（表の右に予約カードを並べる） ---------- */
-@media (min-width: 900px) and (min-height: 480px) {
-  .panel { container-type: inline-size; padding: 10px 16px 12px; }
-  @container (min-width: 540px) {
-    .p-name { font-size: 18px; }
-    .p-score b, .panel.opp .p-score b { font-size: 38px; }
-    .p-score small { font-size: 14px; }
-    .p-body { display: grid; grid-template-columns: minmax(0, 1fr) 238px; gap: 18px; align-items: start; }
-    .res { grid-template-columns: 58px repeat(6, minmax(0, 1fr)); gap: 7px 6px; }
-    .res-label { font-size: 14px; }
-    .res-label em { font-size: 12px; }
-    .res-note { font-size: 11px; }
-    .res-gem { min-height: 72px; justify-content: center; }
-    .res-gem .gi { width: 36px; height: 36px; }
-    .res-gem b { font-size: 21px; }
-    .res-bonus { height: 44px; font-size: 22px; }
-    .res-sum { height: 34px; font-size: 18px; }
-    .panel.opp .res-gem { min-height: 64px; }
-    .panel.opp .res-gem .gi { width: 30px; height: 30px; }
-    .panel.opp .res-bonus { height: 40px; font-size: 20px; }
-    .p-side .p-sub, .panel.opp .p-side .p-sub { margin: 0 0 5px; font-size: 13px; }
-    .p-side .p-sub:nth-of-type(n+3), .panel.opp .p-side .p-sub:nth-of-type(n+3) { margin-top: 7px; }
-    .hand-grid, .panel.opp .hand-grid, .hand-grid.none { display: grid; max-width: none; }
-    .panel.opp .hand-grid { max-width: 200px; }
-    .nobles.small { grid-template-columns: repeat(3, 58px); }
-  }
+  /* 左：自分・AI の2枚で右と同じ高さを使い切る */
+  .panel { container-type: inline-size; padding: 14px 18px; display: flex; flex-direction: column; min-height: 0; }
+  .area-me, .area-opp { align-self: stretch; }
+  .p-bar { margin: 8px 0 12px; }
+  .p-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 40%; gap: 20px; align-items: center; }
+  .p-name { font-size: 19px; }
+  .p-score b, .panel.opp .p-score b { font-size: 42px; }
+  .p-score small { font-size: 14px; }
+  .noble-badge { display: inline-block; font-size: 13px; font-weight: 700; color: #3a2a08; background: linear-gradient(#f5e6bd, #d9bf80); border-radius: 999px; padding: 3px 11px; margin-right: 8px; }
+  .res { grid-template-columns: 62px repeat(6, minmax(0, 1fr)); gap: 9px 6px; }
+  .res-label { font-size: 14px; white-space: nowrap; }
+  .res-label em { font-size: 12px; }
+  .res-note { font-size: 10.5px; white-space: nowrap; }
+  .res-gem { min-height: 78px; justify-content: center; gap: 4px; }
+  .res-gem .gi, .panel.opp .res-gem .gi { width: 36px; height: 36px; }
+  .res-gem b { font-size: 23px; }
+  .res-bonus, .panel.opp .res-bonus { height: 48px; font-size: 23px; }
+  .res-sum { height: 36px; font-size: 18px; }
+  .panel.opp .res-gem { min-height: 76px; }
+  .p-side .p-sub, .panel.opp .p-side .p-sub { margin: 0 0 7px; font-size: 14px; }
+  .hand-grid, .panel.opp .hand-grid, .hand-grid.none { display: grid; max-width: none; gap: 8px; }
+  .p-nobles { display: none; }
+
+  .area-log { position: relative; }
+  .area-log .log-list { position: absolute; left: 0; right: 0; bottom: calc(100% + 6px); z-index: 20; max-height: 380px; overflow: auto; padding: 6px 14px 12px; border-radius: 14px; background: #10222f; border: 1px solid rgba(255, 255, 255, .25); box-shadow: 0 -8px 28px rgba(0, 0, 0, .55); }
+
+  .actionbar { position: static; padding: 8px 20px 10px; box-shadow: none; }
+  .ab-inner { min-height: 0; flex-direction: row; align-items: center; max-width: 1480px; gap: 28px; }
+  .ab-inner > * { margin: 0; }
+  .ab-mine { flex: none; border: 0; padding: 0; }
+  .ab-inner .ab-text { flex: 1; min-width: 0; }
+  .ab-inner .ab-actions { flex: none; width: 380px; }
+  .btn { min-height: 42px; }
 }
 
 /* 自分 → 場 → AI の順（スマホ） */

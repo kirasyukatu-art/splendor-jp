@@ -244,6 +244,7 @@ Vue.component('player-panel', {
     '  <div class="p-head">' +
     '    <span class="avatar">{{ is_me ? \'あ\' : \'AI\' }}</span>' +
     '    <span class="p-name">{{ name }}<small>{{ order_label }}</small></span>' +
+    '    <span class="noble-badge" v-if="player.nobles.length">貴族 {{ player.nobles.length }}人</span>' +
     '    <span class="p-score"><b>{{ player.score }}</b><small>/ 15点</small></span>' +
     '  </div>' +
     '  <div class="p-bar" role="img" :aria-label="\'得点 \' + player.score + \'点\'"><i :style="{width: pct + \'%\'}"></i></div>' +
@@ -261,8 +262,8 @@ Vue.component('player-panel', {
     '    </template>' +
     '  </div>' +
     '  <template v-if="player.nobles.length">' +
-    '    <div class="p-sub">来た貴族<em>{{ player.nobles.length }}人</em></div>' +
-    '    <div class="nobles small"><noble-tile v-for="(n, i) in player.nobles" :key="\'pn\' + i" :noble="n" :mine="player.card_colours"></noble-tile></div>' +
+    '    <div class="p-sub p-nobles">来た貴族<em>{{ player.nobles.length }}人</em></div>' +
+    '    <div class="nobles small p-nobles"><noble-tile v-for="(n, i) in player.nobles" :key="\'pn\' + i" :noble="n" :mine="player.card_colours"></noble-tile></div>' +
     '  </template>' +
     '  </div>' +
     '  </div>' +
@@ -560,7 +561,7 @@ var app = new Vue({
     }
 });
 
-// PC：画面の高さが足りないときは全体を縮めて、1画面に収める
+// PC：画面の大きさに合わせて全体を拡大・縮小し、1画面に収める
 (function () {
     function fitScreen() {
         var el = document.getElementById('app');
@@ -571,9 +572,11 @@ var app = new Vue({
             document.documentElement.style.removeProperty('--appH');
             return;
         }
-        var z = Math.min(1, h / 800);
-        el.style.zoom = z < 1 ? String(z) : '';
-        document.documentElement.style.setProperty('--appH', (h / z) + 'px');
+        // 高さ800×幅1400を基準に、どの画面でも同じ比率で表示する
+        var z = Math.max(0.6, Math.min(1.8, h / 800, w / 1400));
+        el.style.zoom = String(z);
+        document.documentElement.style.setProperty('--appW', (w / z) + 'px');
+        document.documentElement.style.setProperty('--appH', Math.min(h / z, 1e4) + 'px');
     }
     window.addEventListener('resize', fitScreen);
     fitScreen();
