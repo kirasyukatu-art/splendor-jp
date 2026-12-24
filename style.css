@@ -90,7 +90,7 @@ em { font-style: normal; }
   .layout {
     display: grid; align-items: start; gap: 14px 18px;
     grid-template-columns: minmax(340px, 400px) minmax(0, 1fr);
-    grid-template-areas: "opp board" "me board" "log board";
+    grid-template-areas: "me board" "opp board" "log board";
     grid-template-rows: auto auto 1fr;
   }
   .area-opp { grid-area: opp; }
