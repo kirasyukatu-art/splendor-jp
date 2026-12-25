@@ -122,7 +122,67 @@ function load_level() {
     return 'mid';
 }
 
+/* ---------- 戦歴（このブラウザの中に保存） ----------
+   1局 = {t:日時, lv:難易度, f:先手なら1, r:1勝ち/0負け/2引き分け, me:自分の点, ai:AIの点, n:ラウンド数, h:最善手を見た回数} */
+var REC_KEY = 'splendor_records', REC_MAX = 2000;
+function load_records() {
+    try {
+        var a = JSON.parse(localStorage.getItem(REC_KEY) || '[]');
+        return Array.isArray(a) ? a.filter(function (x) { return x && LEVELS.some(function (l) { return l.id === x.lv; }); }) : [];
+    } catch (e) { return []; }
+}
+function save_records(a) {
+    try { localStorage.setItem(REC_KEY, JSON.stringify(a)); return true; } catch (e) { return false; }
+}
+function tally(list) {      // 古い順の対局リスト → 成績
+    var s = {games: list.length, w: 0, l: 0, d: 0, streak: 0, best: 0, fw: 0, fn: 0, sw: 0, sn: 0};
+    list.forEach(function (x) {
+        if (x.r === 1) { s.w++; s.streak++; s.best = Math.max(s.best, s.streak); } else { s.streak = 0; if (x.r === 2) { s.d++; } else { s.l++; } }
+        if (x.f) { s.fn++; if (x.r === 1) { s.fw++; } } else { s.sn++; if (x.r === 1) { s.sw++; } }
+    });
+    return s;
+}
+function pct(w, n) { return n ? Math.round(100 * w / n) + '%' : '―'; }
+
 /* ---------- 部品 ---------- */
+Vue.component('record-view', {
+    props: {records: Array, saved: Boolean},
+    data: function () { return {tab: 'all', ask: false}; },
+    computed: {
+        rows: function () {
+            var r = this.records;
+            return LEVELS.map(function (l) { return {id: l.id, name: l.name, s: tally(r.filter(function (x) { return x.lv === l.id; }))}; })
+                .concat([{id: 'all', name: '合計', s: tally(r)}]);
+        },
+        cur: function () { var t = this.tab; return this.rows.filter(function (r) { return r.id === t; })[0]; },
+        recent: function () {
+            var t = this.tab;
+            return this.records.filter(function (x) { return t === 'all' || x.lv === t; }).slice(-30).reverse().map(function (x) {
+                var d = new Date(x.t), two = function (n) { return (n < 10 ? '0' : '') + n; };
+                return {k: x.t, r: x.r, res: ['負', '勝', '分'][x.r], date: (d.getMonth() + 1) + '/' + d.getDate() + ' ' + two(d.getHours()) + ':' + two(d.getMinutes()),
+                        lv: LEVELS.filter(function (l) { return l.id === x.lv; })[0].name, seat: x.f ? '先手' : '後手', me: x.me, ai: x.ai, n: x.n, h: x.h};
+            });
+        }
+    },
+    methods: {
+        pct: pct,
+        clear: function () { if (!this.ask) { this.ask = true; return; } this.ask = false; this.$emit('clear'); }
+    },
+    template: '<div class="rec">' +
+        '<table class="rec-table"><thead><tr><th scope="col">難易度</th><th scope="col">勝</th><th scope="col">負</th><th scope="col">分</th><th scope="col">勝率</th></tr></thead><tbody>' +
+        '<tr v-for="r in rows" :key="r.id" :class="{on: tab === r.id, total: r.id === \'all\'}" @click="tab = r.id">' +
+        '<th scope="row"><button type="button" :aria-pressed="String(tab === r.id)">{{ r.name }}</button></th><td>{{ r.s.w }}</td><td>{{ r.s.l }}</td><td>{{ r.s.d }}</td><td><b>{{ pct(r.s.w, r.s.games) }}</b></td></tr>' +
+        '</tbody></table>' +
+        '<div class="rec-sub"><div><small>先手の勝率</small><b>{{ pct(cur.s.fw, cur.s.fn) }}</b></div><div><small>後手の勝率</small><b>{{ pct(cur.s.sw, cur.s.sn) }}</b></div>' +
+        '<div><small>今の連勝</small><b>{{ cur.s.streak }}</b></div><div><small>最多連勝</small><b>{{ cur.s.best }}</b></div></div>' +
+        '<div class="rec-title">最近の対局（{{ cur.name }}）</div>' +
+        '<ul class="rec-list" v-if="recent.length"><li v-for="g in recent" :key="g.k"><i :class="\'r\' + g.r">{{ g.res }}</i><b>{{ g.me }} - {{ g.ai }}</b>' +
+        '<span>{{ g.lv }}・{{ g.seat }}・{{ g.n }}R<em v-if="g.h"> 最善手{{ g.h }}回</em></span><small>{{ g.date }}</small></li></ul>' +
+        '<p class="rec-empty" v-else>まだ記録がありません。最後まで対局すると、ここに残ります。</p>' +
+        '<p class="rec-note">{{ saved ? \'記録はこのブラウザの中に保存されます。\' : \'このブラウザでは保存できないため、ページを閉じると消えます。\' }}' +
+        '<button type="button" class="rec-clear" :class="{ask: ask}" v-if="records.length" @click="clear">{{ ask ? \'本当に全部消す\' : \'記録を消す\' }}</button></p>' +
+        '</div>'
+});
 Vue.component('level-pick', {
     props: {value: String},
     computed: {
@@ -327,6 +387,9 @@ var app = new Vue({
             ai_thinking: false,
             last_ai_html: '',
             show_menu: false,
+            show_record: false,
+            records: load_records(), records_saved: true,
+            hint_used: 0,
             level: load_level(),             // 次のゲームの強さ
             game_level: 'mid',               // 今のゲームの強さ
             hint: null, hint_busy: false,
@@ -338,6 +401,10 @@ var app = new Vue({
         level: function (v) { try { localStorage.setItem('splendor_level', v); } catch (e) {} }
     },
     computed: {
+        level_tally: function () {                      // 結果画面に出す、今の難易度の通算
+            var v = this.game_level, s = tally(this.records.filter(function (x) { return x.lv === v; }));
+            return this.level_name + 'の通算 ' + s.w + '勝' + s.l + '敗' + (s.d ? s.d + '分' : '') + '（勝率' + pct(s.w, s.games) + '）' + (s.streak > 1 ? '・' + s.streak + '連勝中' : '');
+        },
         level_name: function () { var v = this.game_level; return LEVELS.filter(function (l) { return l.id === v; })[0].name; },
         result_text: function () { return this.winner_index === -1 ? '引き分け' : this.winner_index === this.human_index ? 'あなたの勝ち！' : 'AIの勝ち'; },
         colours: function () { return colours; },
@@ -461,6 +528,7 @@ var app = new Vue({
             if (this.timer) { clearTimeout(this.timer); this.timer = null; }
             this.stop_think();
             this.game_level = this.level;
+            this.hint_used = 0;
             var idx = choice === 'first' ? 0 : choice === 'second' ? 1 : (Math.random() < 0.5 ? 0 : 1);
             this.state = new GameState();
             this.human_index = idx;
@@ -486,6 +554,7 @@ var app = new Vue({
                 this.winner_index = a.score === b.score && a.cards_played.length === b.cards_played.length ? -1 : w;
                 this.show_result = true;
                 this.ai_thinking = false;
+                this.add_record();
                 return;
             }
             if (this.state.current_player_index !== this.human_index) {
@@ -518,6 +587,20 @@ var app = new Vue({
             }
             this.ai_play(move);
         },
+        add_record: function () {                       // 決着したときに1回だけ呼ばれる
+            var list = this.records_saved ? load_records() : this.records.slice();   // 別のタブで増えた分も残す
+            list.push({t: Date.now(), lv: this.game_level, f: this.human_index === 0 ? 1 : 0,
+                       r: this.winner_index === -1 ? 2 : this.winner_index === this.human_index ? 1 : 0,
+                       me: this.me.score, ai: this.opp.score, n: this.state.round_number - 1, h: this.hint_used});
+            list = list.slice(-REC_MAX);
+            this.records_saved = save_records(list);
+            this.records = list;
+        },
+        open_record: function () {
+            if (this.records_saved) { this.records = load_records(); }
+            this.show_menu = false; this.show_record = true;
+        },
+        clear_records: function () { this.records = []; this.records_saved = save_records([]); },
         stop_think: function () {
             if (this.thinker) { this.thinker.cancel(); this.thinker = null; }
             this.hint = null; this.hint_busy = false;
@@ -527,7 +610,7 @@ var app = new Vue({
             var self = this, state = this.state;
             this.hint = null; this.hint_busy = true;
             this.thinker = StrongAI.think(state, {sims: 1600, ms: 3000}, function (r) {
-                self.thinker = null; self.hint_busy = false;
+                self.thinker = null; self.hint_busy = false; self.hint_used++;
                 self.hint = r.filter(function (x) { return x.visits >= r[0].visits * 0.1; }).sort(function (a, b) { return b.win - a.win; }).slice(0, 3).map(function (x) {
                     return {html: describeSuggest(x.move, state), win: Math.round(x.win * 100)};
                 });

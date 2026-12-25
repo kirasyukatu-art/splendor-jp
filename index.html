@@ -6,7 +6,7 @@
 <meta name="claude:search" content="ボードゲーム『宝石の煌めき（Splendor）』を2人用でAIと対戦できるページ。宝石を集めてカードを買い、先に15点を目指す。スマホでも遊べるレイアウトで、予約や宝石の返却にも対応。Lapidary AIという学習済みAIを利用した日本語版。">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0a1620">
-<link rel="stylesheet" href="style.css?v=10">
+<link rel="stylesheet" href="style.css?v=11">
 </head>
 <body>
 
@@ -28,7 +28,7 @@
   <header class="topbar">
     <div class="brand">
       <gem-icon colour="blue" :size="26"></gem-icon>
-      <div class="brand-text"><b>宝石の煌めき</b><small>AI対戦 v10</small></div>
+      <div class="brand-text"><b>宝石の煌めき</b><small>AI対戦 v11</small></div>
     </div>
     <div class="turn-pill" v-if="started && winner_index===null" :class="my_turn ? 'me' : 'ai'">
       <template v-if="my_turn">あなたの番</template>
@@ -224,6 +224,7 @@
         <button type="button" class="btn primary big" @click="start_game('first')">先手で始める</button>
         <button type="button" class="btn big" @click="start_game('second')">後手で始める</button>
         <button type="button" class="btn ghost big" @click="start_game('random')">おまかせ</button>
+        <button type="button" class="btn ghost" @click="open_record">戦歴を見る</button>
       </div>
       <p class="credit">中級のAIは Lapidary AI（Alexander Taylor 作）です。同作を土台にした非公式のファン用ページです。『宝石の煌めき』は Space Cowboys / Asmodee の商品です。</p>
     </div>
@@ -239,7 +240,10 @@
         <button type="button" class="btn primary big" @click="start_game('first')">先手で始める</button>
         <button type="button" class="btn big" @click="start_game('second')">後手で始める</button>
         <button type="button" class="btn ghost big" @click="start_game('random')">おまかせ</button>
-        <button type="button" class="btn ghost" @click="show_menu=false">閉じる</button>
+        <div class="two-btns">
+          <button type="button" class="btn ghost" @click="open_record">戦歴を見る</button>
+          <button type="button" class="btn ghost" @click="show_menu=false">閉じる</button>
+        </div>
       </div>
     </div>
   </div>
@@ -256,12 +260,25 @@
           <span>AI・{{ level_name }}（{{ human_index===0 ? '後手' : '先手' }}）</span><b>{{ opp.score }}点</b><small>カード{{ opp.cards_played.length }}枚</small>
         </div>
       </div>
+      <p class="result-tally">{{ level_tally }}</p>
       <level-pick v-model="level"></level-pick>
       <div class="start-btns">
         <button type="button" class="btn primary big" @click="start_game(human_index===0 ? 'first' : 'second')">同じ手番でもう一度</button>
         <button type="button" class="btn big" @click="start_game(human_index===0 ? 'second' : 'first')">手番を変えてもう一度</button>
-        <button type="button" class="btn ghost" @click="show_result=false">盤面を見る</button>
+        <div class="two-btns">
+          <button type="button" class="btn ghost" @click="open_record">戦歴を見る</button>
+          <button type="button" class="btn ghost" @click="show_result=false">盤面を見る</button>
+        </div>
       </div>
+    </div>
+  </div>
+
+  <!-- ===== 戦歴 ===== -->
+  <div class="sheet" v-if="show_record" @click.self="show_record=false">
+    <div class="sheet-card rec-card">
+      <h2>戦歴</h2>
+      <record-view :records="records" :saved="records_saved" @clear="clear_records"></record-view>
+      <div class="start-btns"><button type="button" class="btn primary" @click="show_record=false">閉じる</button></div>
     </div>
   </div>
 
@@ -270,10 +287,10 @@
 <script src="vue.min.js"></script>
 <script src="math.min.js"></script>
 <script src="weights.js"></script>
-<script src="ai.js?v=10"></script>
-<script src="game.js?v=10"></script>
-<script src="strong_weights.js?v=10"></script>
-<script src="strong.js?v=10"></script>
-<script src="app.js?v=10"></script>
+<script src="ai.js?v=11"></script>
+<script src="game.js?v=11"></script>
+<script src="strong_weights.js?v=11"></script>
+<script src="strong.js?v=11"></script>
+<script src="app.js?v=11"></script>
 </body>
 </html>
