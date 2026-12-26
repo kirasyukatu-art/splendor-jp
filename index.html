@@ -6,7 +6,7 @@
 <meta name="claude:search" content="ボードゲーム『宝石の煌めき（Splendor）』を2人用でAIと対戦できるページ。宝石を集めてカードを買い、先に15点を目指す。スマホでも遊べるレイアウトで、予約や宝石の返却にも対応。Lapidary AIという学習済みAIを利用した日本語版。">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0a1620">
-<link rel="stylesheet" href="style.css?v=11">
+<link rel="stylesheet" href="style.css?v=12">
 </head>
 <body>
 
@@ -28,7 +28,7 @@
   <header class="topbar">
     <div class="brand">
       <gem-icon colour="blue" :size="26"></gem-icon>
-      <div class="brand-text"><b>宝石の煌めき</b><small>AI対戦 v11</small></div>
+      <div class="brand-text"><b>宝石の煌めき</b><small>AI対戦 v12</small></div>
     </div>
     <div class="turn-pill" v-if="started && winner_index===null" :class="my_turn ? 'me' : 'ai'">
       <template v-if="my_turn">あなたの番</template>
@@ -265,6 +265,7 @@
       <div class="start-btns">
         <button type="button" class="btn primary big" @click="start_game(human_index===0 ? 'first' : 'second')">同じ手番でもう一度</button>
         <button type="button" class="btn big" @click="start_game(human_index===0 ? 'second' : 'first')">手番を変えてもう一度</button>
+        <button type="button" class="btn gold-line" v-if="last_game" @click="open_review()">この対局を振り返る（優勢グラフ・悪手）</button>
         <div class="two-btns">
           <button type="button" class="btn ghost" @click="open_record">戦歴を見る</button>
           <button type="button" class="btn ghost" @click="show_result=false">盤面を見る</button>
@@ -277,20 +278,87 @@
   <div class="sheet" v-if="show_record" @click.self="show_record=false">
     <div class="sheet-card rec-card">
       <h2>戦歴</h2>
-      <record-view :records="records" :saved="records_saved" @clear="clear_records"></record-view>
+      <record-view :records="records" :saved="records_saved" :kifu="kifu_ids" @clear="clear_records" @review="open_review"></record-view>
       <div class="start-btns"><button type="button" class="btn primary" @click="show_record=false">閉じる</button></div>
     </div>
   </div>
 
+  <!-- ===== 振り返り ===== -->
+  <review-view v-if="review" :key="review.t" :game="review" @close="review=null"></review-view>
+
 </div>
+
+<script type="text/x-template" id="review-tpl">
+<div class="review" role="dialog" aria-label="対局の振り返り">
+  <header class="rv-head">
+    <h2>対局の振り返り</h2>
+    <span class="rv-res">{{ ['負け','勝ち','引き分け'][game.r] }} {{ game.me }} - {{ game.ai }}（{{ game.lv }}）</span>
+    <button type="button" class="btn" @click="$emit('close')">閉じる</button>
+  </header>
+  <div class="rv-body">
+    <section class="rv-left">
+      <div class="rv-gtitle"><b>優勢グラフ</b><span>あなたの勝率</span><em v-if="!done"><span class="spinner"></span> 解析中 {{ ready }}/{{ n }}手</em></div>
+      <svg ref="svg" class="rv-graph" :viewBox="'0 0 ' + W + ' ' + H" role="img" aria-label="手番ごとの勝率。上があなた優勢、下がAI優勢" @pointerdown="move" @pointermove="move">
+        <defs><clipPath id="rv-up"><rect x="0" y="0" :width="W" :height="y(0.5)"></rect></clipPath><clipPath id="rv-dn"><rect x="0" :y="y(0.5)" :width="W" :height="H"></rect></clipPath></defs>
+        <g class="grid"><line v-for="v in [0, 0.5, 1]" :key="v" x1="34" :x2="W - 12" :y1="y(v)" :y2="y(v)" :class="{mid: v === 0.5}"></line></g>
+        <text class="ax" x="29" :y="y(1) + 4" text-anchor="end">100</text><text class="ax" x="29" :y="y(0.5) + 4" text-anchor="end">50</text><text class="ax" x="29" :y="y(0) + 4" text-anchor="end">0</text>
+        <text class="ax" v-for="t in rounds" :key="t.r" :x="t.x" :y="H - 5" text-anchor="middle">{{ t.r }}R</text>
+        <path :d="area" class="up" clip-path="url(#rv-up)"></path><path :d="area" class="dn" clip-path="url(#rv-dn)"></path>
+        <text class="side" x="40" :y="y(1) + 14">あなた優勢</text><text class="side" x="40" :y="y(0) - 6">AI優勢</text>
+        <path :d="path" class="ln"></path>
+        <line class="cursor" :x1="x(cur)" :x2="x(cur)" :y1="y(1)" :y2="y(0)"></line>
+        <g v-for="m in marks" :key="m.k" class="mk" :class="[m.g.id, {ai: !m.mine}]"><circle :cx="m.x" :cy="m.y" r="8"></circle><text :x="m.x" :y="m.y + 3.5" text-anchor="middle">{{ m.g.mark }}</text></g>
+        <circle v-if="pt" class="dot" :cx="x(cur)" :cy="y(pt.win)" r="4.5"></circle>
+      </svg>
+      <div class="rv-key"><span><i class="mk bad">?</i>悪手</span><span><i class="mk worst">??</i>大悪手</span><span><i class="mk dub">?!</i>疑問手</span><span><i class="mk bad ai">?</i>点線はAIの手</span></div>
+      <div class="rv-nav">
+        <button type="button" class="btn" :disabled="cur === 0" @click="go(cur - 1)" aria-label="前の手">◀ 前</button>
+        <b>{{ round_of(cur) }}ラウンド・{{ ply.s.cur === game.human ? 'あなた' : 'AI' }}の手</b>
+        <button type="button" class="btn" :disabled="cur === n - 1" @click="go(cur + 1)" aria-label="次の手">次 ▶</button>
+      </div>
+      <div class="rv-verdict" :class="pt && pt.g ? pt.g.id : ''">
+        <div class="rv-line"><small>実際の手</small><span v-html="played_html"></span></div>
+        <template v-if="pt && pt.ready">
+          <div class="rv-judge"><b v-if="pt.g">{{ pt.g.name }}</b><b v-else-if="pt.hit" class="ok">最善手</b><b v-else class="ok">問題なし</b>
+            <span v-if="!pt.hit">あなたの勝率 {{ pc(pt.win) }} → {{ pc(pt.played) }}</span><span v-else>あなたの勝率 {{ pc(pt.win) }}</span></div>
+          <div class="rv-line" v-if="!pt.hit"><small>最善の手</small><span v-html="pt.best_html"></span></div>
+          <div class="rv-line" v-if="pt.line.length > 1"><small>読み筋</small><span class="rv-pv"><span v-for="(l, i) in pt.line.slice(1)" :key="i">{{ l.who }}：<span v-html="l.html"></span></span></span></div>
+        </template>
+        <div v-else class="rv-wait">この手はまだ解析中です…</div>
+      </div>
+      <div class="rv-sums"><div v-for="u in sums" :key="u.name"><b>{{ u.name }}</b><span>悪手 {{ u.bad }}</span><span>疑問手 {{ u.dub }}</span><span>最善手と一致 {{ u.hit }}%</span><span>1手の損 平均{{ u.avg }}%</span></div></div>
+      <div class="rv-tabs"><button type="button" :class="{on: only}" @click="only = true">悪手・疑問手</button><button type="button" :class="{on: !only}" @click="only = false">すべての手</button></div>
+      <ul class="rv-list">
+        <li v-for="x in list" :key="x.k"><button type="button" :class="{on: x.k === cur}" @click="go(x.k)"><small>{{ round_of(x.k) }}R {{ x.p.mine ? 'あなた' : 'AI' }}</small><i class="mk" :class="[x.p.g ? x.p.g.id : 'none', {ai: !x.p.mine}]">{{ x.p.g ? x.p.g.mark : '' }}</i><span v-html="x.html"></span><em>{{ x.p.loss >= 0.005 ? '−' + pc(x.p.loss) : '―' }}</em></button></li>
+        <li v-if="done && !list.length" class="rv-none">悪手も疑問手もありませんでした。</li>
+      </ul>
+    </section>
+    <section class="rv-right">
+      <div class="rv-btitle"><b>この手を打つ前の盤面</b><span><i class="tag p">実際</i><i class="tag b">最善</i></span></div>
+      <review-side :p="s.p[game.human]" name="あなた" :turn="ply.s.cur === game.human" :played="ply.s.cur === game.human ? hand_played : -1" :best="ply.s.cur === game.human ? hand_best : -1"></review-side>
+      <review-side :p="s.p[1 - game.human]" name="AI" :turn="ply.s.cur !== game.human" :played="ply.s.cur !== game.human ? hand_played : -1" :best="ply.s.cur !== game.human ? hand_best : -1"></review-side>
+      <div class="rv-supply"><small>場の宝石</small><span v-for="g in supply" :key="g.c"><gem-icon :colour="g.c" :size="24"></gem-icon><b>{{ g.n }}</b></span></div>
+      <div class="rv-board">
+        <div class="rv-market">
+          <div class="rv-row" v-for="r in market" :key="r.t">
+            <div class="rv-cell deck" :class="{played: r.played, best: r.best}"><span>Lv{{ r.t + 1 }}<small>残り{{ r.deck }}</small></span></div>
+            <div class="rv-cell" v-for="c in r.cards" :key="c.k" :class="{played: c.played, best: c.best}"><card-view v-if="c.card" :card="c.card" :interactive="false"></card-view></div>
+          </div>
+        </div>
+        <div class="rv-nobles"><noble-tile v-for="(n, i) in nobles" :key="i" :noble="n" :mine="my_bonus"></noble-tile></div>
+      </div>
+    </section>
+  </div>
+</div>
+</script>
 
 <script src="vue.min.js"></script>
 <script src="math.min.js"></script>
 <script src="weights.js"></script>
-<script src="ai.js?v=11"></script>
-<script src="game.js?v=11"></script>
-<script src="strong_weights.js?v=11"></script>
-<script src="strong.js?v=11"></script>
-<script src="app.js?v=11"></script>
+<script src="ai.js?v=12"></script>
+<script src="game.js?v=12"></script>
+<script src="strong_weights.js?v=12"></script>
+<script src="strong.js?v=12"></script>
+<script src="app.js?v=12"></script>
 </body>
 </html>

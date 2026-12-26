@@ -144,9 +144,141 @@ function tally(list) {      // 古い順の対局リスト → 成績
 }
 function pct(w, n) { return n ? Math.round(100 * w / n) + '%' : '―'; }
 
+/* ---------- 対局の記録（振り返り用。最近の20局をこのブラウザに保存） ---------- */
+var KIFU_KEY = 'splendor_kifu', KIFU_MAX = 20;
+function load_kifu() {
+    try { var a = JSON.parse(localStorage.getItem(KIFU_KEY) || '[]'); return Array.isArray(a) ? a.filter(function (x) { return x && x.plies && x.plies.length; }) : []; } catch (e) { return []; }
+}
+function save_kifu(game) {
+    var a = load_kifu().concat([game]).slice(-KIFU_MAX);
+    while (a.length) { try { localStorage.setItem(KIFU_KEY, JSON.stringify(a)); return; } catch (e) { a.shift(); } }   // 容量が足りなければ古い順に減らす
+}
+var ALL_CARDS = tier_1.concat(tier_2, tier_3), ALL_NOBLES = nobles.slice();
+
+/* 振り返りの手の説明（軽い形の盤面 s と手 m から） */
+function describePly(s, m) {
+    var got = {}, back = {}, i, id;
+    for (i = 0; i < 6; i++) { if (m.g[i] > 0) { got[all_colours[i]] = m.g[i]; } else if (m.g[i] < 0) { back[all_colours[i]] = -m.g[i]; } }
+    var b = gemsInline(back), tail = b ? ' ／ 戻す ' + b : '';
+    if (m.a === 0) { return '宝石を取る ' + (gemsInline(got) || '（増減なし）') + tail; }
+    if (m.a === 4) { return 'パス'; }
+    id = m.a === 2 ? s.p[s.cur].h[m.i] : m.i < 0 ? -1 : s.mk[m.t * 4 + m.i];
+    var name = id >= 0 ? 'Lv' + ALL_CARDS[id].tier + 'の ' + cardBrief(ALL_CARDS[id]) : '';
+    if (m.a === 3) { return (id >= 0 ? name : 'Lv' + (m.t + 1) + 'の山札から') + ' を予約'.slice(id >= 0 ? 0 : 2) + tail; }
+    return (m.a === 2 ? '予約した ' : '') + (name || 'カード') + ' を購入';
+}
+/* 勝率の損 → 評価 */
+function grade(loss) {
+    return loss >= 0.2 ? {id: 'worst', mark: '??', name: '大悪手'} : loss >= 0.1 ? {id: 'bad', mark: '?', name: '悪手'} : loss >= 0.05 ? {id: 'dub', mark: '?!', name: '疑問手'} : null;
+}
+
 /* ---------- 部品 ---------- */
+Vue.component('review-side', {      // 振り返りの盤面に出す、1人分の持ち物
+    props: {p: Object, name: String, turn: Boolean, played: {type: Number, default: -1}, best: {type: Number, default: -1}},
+    computed: {
+        cols: function () { return all_colours; },
+        hand: function () { return this.p.h.map(function (id) { return id >= 0 ? {card: ALL_CARDS[id]} : {card: ALL_CARDS[0], back: true, lv: -1 - id}; }); }
+    },
+    template: '<div class="rs" :class="{turn: turn}"><div class="rs-name"><b>{{ name }}</b><span>{{ p.score }}<small>点</small></span></div>' +
+        '<div class="rs-res"><div v-for="(c, i) in cols" :key="c" :class="{zero: !p.g[i] && !(p.b[i] > 0)}"><gem-icon :colour="c" :size="20"></gem-icon><b>{{ p.g[i] }}</b><span v-if="i < 5" class="chip sq" :class="c">{{ p.b[i] }}</span></div></div>' +
+        '<div class="rs-hand"><div class="rv-cell" v-for="(x, i) in hand" :key="i" :class="{played: i === played, best: i === best}"><span v-if="x.back" class="rs-back">Lv{{ x.lv }}<small>非公開</small></span><card-view v-else :card="x.card" :interactive="false"></card-view></div></div></div>'
+});
+
+Vue.component('review-view', {
+    props: {game: Object},
+    data: function () {
+        return {pts: this.game.plies.map(function () { return null; }), cur: 0, done: false, ready: 0, only: true, picked: false, wide: window.innerWidth >= 900};
+    },
+    created: function () {
+        var self = this, me = this.game.human, plies = this.game.plies;
+        this.job = StrongAI.review(plies.map(function (x) { return {s: x.s, m: x.m}; }), this.wide ? 100 : 70, function (k, r) {
+            var mine = plies[k].s.cur === me, conv = function (v) { return mine ? v : 1 - v; };
+            var o = {win: conv(r.win), ready: r.ready, mine: mine};
+            if (r.ready) {
+                o.played = conv(r.played); o.loss = r.loss; o.hit = r.hit; o.g = grade(r.loss); o.best = r.best;
+                o.best_html = describePly(plies[k].s, r.best);
+                o.line = r.line.map(function (x) { return {who: x.s.cur === me ? 'あなた' : 'AI', html: describePly(x.s, x.m)}; });
+                self.ready = k + 1;
+            }
+            self.$set(self.pts, k, Object.freeze(o));
+        }, function () {
+            self.done = true;
+            if (!self.picked && self.turning >= 0) { self.cur = self.turning; }      // 解析が終わったら、一番損をした自分の手を開く
+        });
+        this.key = function (e) { if (e.key === 'ArrowLeft') { self.go(self.cur - 1); } else if (e.key === 'ArrowRight') { self.go(self.cur + 1); } else if (e.key === 'Escape') { self.$emit('close'); } };
+        window.addEventListener('keydown', this.key);
+    },
+    beforeDestroy: function () { this.job.cancel(); window.removeEventListener('keydown', this.key); },
+    computed: {
+        n: function () { return this.game.plies.length; },
+        W: function () { return this.wide ? 660 : 360; },
+        H: function () { return this.wide ? 210 : 170; },
+        final: function () { return this.game.r === 1 ? 1 : this.game.r === 0 ? 0 : 0.5; },
+        line: function () {
+            var self = this, a = [];
+            this.pts.forEach(function (p, k) { if (p) { a.push([self.x(k), self.y(p.win)]); } });
+            if (a.length === this.n) { a.push([this.x(this.n), this.y(this.final)]); }
+            return a;
+        },
+        path: function () { return this.line.map(function (q, i) { return (i ? 'L' : 'M') + q[0].toFixed(1) + ' ' + q[1].toFixed(1); }).join(''); },
+        area: function () { var l = this.line, m = this.y(0.5); return l.length ? this.path + 'L' + l[l.length - 1][0].toFixed(1) + ' ' + m + 'L' + l[0][0].toFixed(1) + ' ' + m + 'Z' : ''; },
+        rounds: function () { var a = []; for (var r = 5; (r - 1) * 2 <= this.n; r += 5) { a.push({r: r, x: this.x((r - 1) * 2)}); } return a; },
+        marks: function () { var self = this; return this.pts.map(function (p, k) { return p && p.g ? {k: k, x: self.x(k), y: self.y(p.win), g: p.g, mine: p.mine} : null; }).filter(Boolean); },
+        turning: function () {
+            var b = -1, self = this;
+            this.pts.forEach(function (p, k) { if (p && p.g && p.mine && (b < 0 || p.loss > self.pts[b].loss)) { b = k; } });
+            return b;
+        },
+        pt: function () { return this.pts[this.cur]; },
+        ply: function () { return this.game.plies[this.cur]; },
+        s: function () { return this.ply.v; },
+        played_html: function () { return describePly(this.ply.s, this.ply.m); },
+        market: function () {
+            var s = this.s, m = this.ply.m, b = this.pt && this.pt.ready && !this.pt.hit ? this.pt.best : null, out = [];
+            var on = function (q, t, i) { return !!q && (q.a === 1 || q.a === 3) && q.t === t && q.i === i; };
+            for (var t = 2; t >= 0; t--) {
+                var row = [];
+                for (var i = 0; i < 4; i++) { var id = s.mk[t * 4 + i]; row.push({k: i, card: id >= 0 ? ALL_CARDS[id] : null, played: on(m, t, i), best: on(b, t, i)}); }
+                out.push({t: t, deck: s.dn[t], played: on(m, t, -1), best: on(b, t, -1), cards: row});
+            }
+            return out;
+        },
+        hand_played: function () { var m = this.ply.m; return m.a === 2 ? m.i : -1; },
+        hand_best: function () { var b = this.pt && this.pt.ready && !this.pt.hit ? this.pt.best : null; return b && b.a === 2 ? b.i : -1; },
+        nobles: function () { return this.s.nob.map(function (i) { return ALL_NOBLES[i]; }); },
+        my_bonus: function () { var o = {}, b = this.s.p[this.game.human].b; colours.forEach(function (c, i) { o[c] = b[i]; }); return o; },
+        supply: function () { var s = this.s; return all_colours.map(function (c, i) { return {c: c, n: s.s[i]}; }); },
+        list: function () {
+            var self = this;
+            return this.pts.map(function (p, k) { return {k: k, p: p, html: describePly(self.game.plies[k].s, self.game.plies[k].m)}; })
+                .filter(function (x) { return x.p && x.p.ready && (!self.only || x.p.g); });
+        },
+        sums: function () {
+            var self = this;
+            return [true, false].map(function (mine) {
+                var a = self.pts.filter(function (p) { return p && p.ready && p.mine === mine; }), cnt = function (id) { return a.filter(function (p) { return p.g && p.g.id === id; }).length; };
+                var loss = a.reduce(function (t, p) { return t + p.loss; }, 0);
+                return {name: mine ? 'あなた' : 'AI', bad: cnt('bad') + cnt('worst'), dub: cnt('dub'), hit: a.length ? Math.round(100 * a.filter(function (p) { return p.hit; }).length / a.length) : 0, avg: a.length ? (100 * loss / a.length).toFixed(1) : '0.0'};
+            });
+        }
+    },
+    methods: {
+        x: function (k) { return 34 + (this.W - 46) * k / this.n; },
+        y: function (v) { return 10 + (this.H - 32) * (1 - v); },
+        pc: function (v) { return Math.round(v * 100) + '%'; },
+        go: function (k) { this.picked = true; this.cur = Math.max(0, Math.min(this.n - 1, k)); },
+        round_of: function (k) { return Math.floor(k / 2) + 1; },
+        move: function (e) {
+            if (e.type === 'pointermove' && !(e.buttons & 1) && e.pointerType !== 'mouse') { return; }
+            if (e.type === 'pointermove' && e.pointerType === 'mouse' && !(e.buttons & 1)) { return; }
+            var r = this.$refs.svg.getBoundingClientRect();
+            this.go(Math.round(((e.clientX - r.left) / r.width * this.W - 34) / (this.W - 46) * this.n));
+        }
+    },
+    template: '#review-tpl'
+});
 Vue.component('record-view', {
-    props: {records: Array, saved: Boolean},
+    props: {records: Array, saved: Boolean, kifu: Array},
     data: function () { return {tab: 'all', ask: false}; },
     computed: {
         rows: function () {
@@ -157,10 +289,10 @@ Vue.component('record-view', {
         cur: function () { var t = this.tab; return this.rows.filter(function (r) { return r.id === t; })[0]; },
         recent: function () {
             var t = this.tab;
-            return this.records.filter(function (x) { return t === 'all' || x.lv === t; }).slice(-30).reverse().map(function (x) {
+            return this.records.filter(function (x) { return t === 'all' || x.lv === t; }).slice(-30).reverse().map((x) => {
                 var d = new Date(x.t), two = function (n) { return (n < 10 ? '0' : '') + n; };
                 return {k: x.t, r: x.r, res: ['負', '勝', '分'][x.r], date: (d.getMonth() + 1) + '/' + d.getDate() + ' ' + two(d.getHours()) + ':' + two(d.getMinutes()),
-                        lv: LEVELS.filter(function (l) { return l.id === x.lv; })[0].name, seat: x.f ? '先手' : '後手', me: x.me, ai: x.ai, n: x.n, h: x.h};
+                        lv: LEVELS.filter(function (l) { return l.id === x.lv; })[0].name, seat: x.f ? '先手' : '後手', me: x.me, ai: x.ai, n: x.n, h: x.h, kifu: this.kifu.indexOf(x.t) >= 0};
             });
         }
     },
@@ -177,7 +309,7 @@ Vue.component('record-view', {
         '<div><small>今の連勝</small><b>{{ cur.s.streak }}</b></div><div><small>最多連勝</small><b>{{ cur.s.best }}</b></div></div>' +
         '<div class="rec-title">最近の対局（{{ cur.name }}）</div>' +
         '<ul class="rec-list" v-if="recent.length"><li v-for="g in recent" :key="g.k"><i :class="\'r\' + g.r">{{ g.res }}</i><b>{{ g.me }} - {{ g.ai }}</b>' +
-        '<span>{{ g.lv }}・{{ g.seat }}・{{ g.n }}R<em v-if="g.h"> 最善手{{ g.h }}回</em></span><small>{{ g.date }}</small></li></ul>' +
+        '<span>{{ g.lv }}・{{ g.seat }}・{{ g.n }}R<em v-if="g.h"> 最善手{{ g.h }}回</em></span><small>{{ g.date }}</small><button type="button" v-if="g.kifu" @click="$emit(\'review\', g.k)">振り返る</button></li></ul>' +
         '<p class="rec-empty" v-else>まだ記録がありません。最後まで対局すると、ここに残ります。</p>' +
         '<p class="rec-note">{{ saved ? \'記録はこのブラウザの中に保存されます。\' : \'このブラウザでは保存できないため、ページを閉じると消えます。\' }}' +
         '<button type="button" class="rec-clear" :class="{ask: ask}" v-if="records.length" @click="clear">{{ ask ? \'本当に全部消す\' : \'記録を消す\' }}</button></p>' +
@@ -388,6 +520,9 @@ var app = new Vue({
             last_ai_html: '',
             show_menu: false,
             show_record: false,
+            review: null,                    // 振り返り中の対局
+            last_game: null,                 // 今終わった対局
+            kifu_ids: load_kifu().map(function (x) { return x.t; }),
             records: load_records(), records_saved: true,
             hint_used: 0,
             level: load_level(),             // 次のゲームの強さ
@@ -528,6 +663,8 @@ var app = new Vue({
             if (this.timer) { clearTimeout(this.timer); this.timer = null; }
             this.stop_think();
             this.game_level = this.level;
+            this.review = null; this.last_game = null;
+            this.plies = []; this.turn_start = null;
             this.hint_used = 0;
             var idx = choice === 'first' ? 0 : choice === 'second' ? 1 : (Math.random() < 0.5 ? 0 : 1);
             this.state = new GameState();
@@ -547,16 +684,30 @@ var app = new Vue({
         },
 
         /* --- 手番の進行 --- */
+        note_turn: function (over) {                    // 1手ごとに、打つ前の盤面と打った手を控える
+            var st = this.state, t = this.turn_start;
+            if (t) {
+                var g = st.players[t.cur].gems;
+                this.plies.push({s: t.s, v: t.v, m: StrongAI.from_move(st.moves[st.moves.length - 1], all_colours.map(function (c, i) { return g[c] - t.g[i]; }))});
+            }
+            StrongAI.init();
+            var cur = st.current_player_index, pl = st.players[cur];
+            this.turn_start = over ? null : {cur: cur, g: all_colours.map(function (c) { return pl.gems[c]; }),
+                s: StrongAI._.from_game(st, cur),                   // s: 打つ人から見えていた盤面（採点用）
+                v: StrongAI._.from_game(st, this.human_index)};     // v: 自分から見えていた盤面（表示用）
+        },
         begin_turn: function () {
             var w = this.state.has_winner();
             if (this.state.current_player_index === 0 && w !== null) {   // ラウンド終了時に判定
                 var a = this.state.players[0], b = this.state.players[1];   // 点数もカード枚数も同じなら引き分け
                 this.winner_index = a.score === b.score && a.cards_played.length === b.cards_played.length ? -1 : w;
+                this.note_turn(true);
                 this.show_result = true;
                 this.ai_thinking = false;
                 this.add_record();
                 return;
             }
+            this.note_turn(false);
             if (this.state.current_player_index !== this.human_index) {
                 this.schedule_ai();
             }
@@ -572,6 +723,22 @@ var app = new Vue({
             this.ai_thinking = true;
             this.timer = setTimeout(function () { self.do_ai(); }, 700);
         },
+        /* AIに渡す盤面。山札の並びと、あなたが山札から予約したカードは、
+           まだ見えていないカードの中からランダムに入れ替える（AIも中身を知らない） */
+        hidden_copy: function () {
+            var c = this.state.copy(), you = c.players[this.human_index];
+            for (var t = 1; t <= 3; t++) {
+                var blind = you.blind_reserved.filter(function (x) { return x.tier === t; });
+                var pool = shuffle(c.cards_in_deck[t].concat(blind));
+                blind.map(function (x) { return [you.cards_in_hand.indexOf(x), you.blind_reserved.indexOf(x)]; }).forEach(function (at) {
+                    var n = pool.pop();
+                    you.cards_in_hand[at[0]] = n;
+                    you.blind_reserved[at[1]] = n;
+                });
+                c.cards_in_deck[t] = pool;
+            }
+            return c;
+        },
         do_ai: function () {
             this.timer = null;
             var self = this, move;
@@ -580,7 +747,7 @@ var app = new Vue({
                     this.thinker = StrongAI.think(this.state, {sims: 800, ms: 1800}, function (r) { self.thinker = null; self.ai_play(r[0].move); });
                     return;
                 }
-                move = this.game_level === 'mid' ? ai.make_move(this.state) : StrongAI.quick(this.state, this.game_level === 'easy' ? EASY_T : HARD_T);
+                move = this.game_level === 'mid' ? ai.make_move(this.hidden_copy()) : StrongAI.quick(this.state, this.game_level === 'easy' ? EASY_T : HARD_T);
             } catch (e) {                               // 万一AIが失敗しても止まらないように
                 var moves = this.state.get_valid_moves();
                 move = moves[Math.floor(Math.random() * moves.length)];
@@ -595,12 +762,23 @@ var app = new Vue({
             list = list.slice(-REC_MAX);
             this.records_saved = save_records(list);
             this.records = list;
+            var x = list[list.length - 1];
+            this.last_game = Object.freeze({t: x.t, human: this.human_index, r: x.r, lv: this.level_name, me: x.me, ai: x.ai, plies: this.plies});
+            save_kifu(this.last_game);
+            this.kifu_ids = load_kifu().map(function (k) { return k.t; });
+        },
+        open_review: function (t) {                     // t なし: 今の対局 / t あり: 戦歴から
+            var g = t ? load_kifu().filter(function (x) { return x.t === t; })[0] : this.last_game;
+            if (g) { this.review = Object.freeze(g); }
         },
         open_record: function () {
             if (this.records_saved) { this.records = load_records(); }
             this.show_menu = false; this.show_record = true;
         },
-        clear_records: function () { this.records = []; this.records_saved = save_records([]); },
+        clear_records: function () {
+            this.records = []; this.records_saved = save_records([]); this.kifu_ids = [];
+            try { localStorage.removeItem(KIFU_KEY); } catch (e) {}
+        },
         stop_think: function () {
             if (this.thinker) { this.thinker.cancel(); this.thinker = null; }
             this.hint = null; this.hint_busy = false;

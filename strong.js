@@ -239,5 +239,62 @@ var StrongAI = (function () {
         for (var i = 0; i < k.length; i++) { if ((u -= k[i].w) < 0) { return to_game(k[i].m); } }
         return to_game(k[0].m);
     }
-    return {init: init, think: think, quick: quick, _: {from_game: from_game, value: value, gen: gen, expand: expand, sim: sim, apply: apply, over: over, to_game: to_game, net: net}};
+    /* ---- 対局後の振り返り ---- */
+    function top(d) { return d.k.reduce(function (x, y) { return y.N > x.N || (y.N === x.N && y.v > x.v) ? y : x; }); }
+    function deepen(d, e, n) {      // その手を打ったあとを n 回ぶん読む。読み足りないうちは true
+        if (!e.ch) { e.ch = expand(apply(d.s, e.m)); }
+        if (e.ch.res >= 0 || e.ch.k.length < 2 || e.ch.n >= n) { return false; }
+        sim(e.ch); return true;
+    }
+    function after(e) { return 1 - (e.ch.res >= 0 ? e.ch.V : q_of(top(e.ch))); }   // 相手が最善で応じたときの勝率
+    function same(a, b) {
+        if (a.a !== b.a) { return false; }
+        if (a.a === 1 || a.a === 2) { return a.t === b.t && a.i === b.i; }
+        return a.t === b.t && a.i === b.i && a.g.join() === b.g.join();
+    }
+    /* game.js の手と、その手番での宝石の増減 → 軽い形の手 */
+    function from_move(mv, diff) {
+        var pass = mv.action === 'gems' && diff.every(function (x) { return x === 0; }) && !Object.keys(mv.gems).length;
+        return {a: pass ? 4 : {gems: 0, buy_available: 1, buy_reserved: 2, reserve: 3}[mv.action],
+                t: mv.action === 'buy_available' || mv.action === 'reserve' ? mv.tier - 1 : 0, i: mv.action === 'gems' ? 0 : mv.index, g: diff};
+    }
+    /* kifu = [{s: 手番側から見えていた盤面, m: 打った手}]。
+       まず全体をざっと評価し、次に1手ずつ読む。on(番号, 結果) を順に呼ぶ */
+    function review(kifu, sims, on, done) {
+        init();
+        var k = 0, pass = 0, root = null, i = 0, stop = false;
+        function played_of(d, m) {
+            for (var j = 0; j < d.k.length; j++) { if (same(d.k[j].m, m)) { return d.k[j]; } }
+            var e = {m: m, v: value(apply(d.s, m), d.s.cur), W: 0, N: 0, ch: null, p: 0};
+            d.k.push(e); return e;
+        }
+        function line(d) {      // 読み筋（最善とみた進行）を3手まで
+            var out = [];
+            while (d && d.k && d.k.length && out.length < 3) {
+                var b = top(d);
+                if (out.length && !b.N) { break; }
+                out.push({s: d.s, m: b.m}); d = b.ch;
+            }
+            return out;
+        }
+        (function step() {
+            if (stop) { return; }
+            var t = Date.now();
+            while (Date.now() - t < 24) {
+                if (k >= kifu.length) { if (pass === 1) { done(); return; } pass = 1; k = 0; }
+                if (pass === 0) { on(k, {win: expand(kifu[k].s).V, ready: false}); k++; continue; }
+                if (!root) { root = expand(kifu[k].s); root.me = played_of(root, kifu[k].m); i = 0; }
+                if (i < sims) { sim(root); i++; continue; }
+                if (!root.best) { root.best = top(root); }
+                if (deepen(root, root.best, sims) || deepen(root, root.me, sims)) { continue; }     // 同じ深さで読み比べる
+                var best = root.best, qb = after(best), qp = after(root.me), ln = line(root);
+                if (qp > qb) { best = root.me; qb = qp; ln = [{s: root.s, m: best.m}].concat(line(best.ch)).slice(0, 3); }
+                on(k, {win: qb, played: qp, loss: best === root.me ? 0 : qb - qp, hit: best === root.me, best: best.m, line: ln, ready: true});
+                root = null; k++;
+            }
+            setTimeout(step, 0);
+        })();
+        return {cancel: function () { stop = true; }};
+    }
+    return {init: init, think: think, review: review, from_move: from_move, quick: quick, _: {from_game: from_game, value: value, gen: gen, expand: expand, sim: sim, apply: apply, over: over, to_game: to_game, net: net}};
 })();
